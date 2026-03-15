@@ -45,6 +45,60 @@ cp repos/mettaclaw/run.metta ./
 OPENAI_API_KEY=... sh run.sh run.metta
 ```
 
+**Channel hardening options**
+
+When `commchannel=irc`, startup prompts include:
+
+- `IRC_allowed_nicks`: comma-separated trusted nicknames.
+- `IRC_require_prefix`: required message prefix (default `!`).
+- `IRC_shared_secret`: optional shared token required at message start.
+
+Only messages sent to the configured channel are accepted.  
+Only allowlisted nicknames are accepted; all other senders are ignored.
+If `IRC_allowed_nicks` is empty, no IRC sender is accepted (fail-closed).
+
+When `commchannel` is set to Mattermost, startup prompts include:
+
+- `MM_allowed_users`: comma-separated trusted users (user id, username, or display name).
+- `MM_require_prefix`: required message prefix (default `!`).
+- `MM_shared_secret`: optional shared token required at message start.
+
+Only posts in the configured Mattermost channel are considered.  
+Only allowlisted users are accepted; all other senders are ignored.
+If `MM_allowed_users` is empty, no Mattermost sender is accepted (fail-closed).
+
+**Minimal EVM DeFi skill (opt-in)**
+
+The repository includes a minimal EVM trading skill module with intent-based execution:
+
+- `evm-balance tokenSymbol`
+- `evm-quote tokenIn tokenOut amountInWei`
+- `evm-prepare-swap tokenIn tokenOut amountInWei maxSlippageBps`
+- `evm-confirm-swap intentId`
+
+Security defaults:
+
+- `EVM_MODE=paper` by default (no live transaction submission).
+- strict token allowlist via `EVM_ALLOWLIST_JSON`.
+- max slippage and max trade size policy checks.
+- per-hour trade rate limiting.
+- intent TTL required before confirmation.
+
+Recommended environment variables:
+
+- `EVM_MODE` = `paper` or `live`
+- `EVM_CHAIN_ID` (for example `1`, `8453`, `137`, `42161`)
+- `EVM_RPC_URL`
+- `EVM_WALLET_ADDRESS`
+- `EVM_PRIVATE_KEY` (required for `live`)
+- `EVM_ALLOWLIST_JSON` (example: `{"USDC":"0xa0b8...","WETH":"0xC02a..."}`)
+- `EVM_MAX_SLIPPAGE_BPS` (example: `100`)
+- `EVM_MAX_TRADE_WEI` (example: `1000000000000000000`)
+- `EVM_INTENT_TTL_SECONDS` (example: `120`)
+- `EVM_MAX_TRADES_PER_HOUR` (example: `3`)
+- `ZEROX_API_KEY` (optional)
+- `EVM_INCLUDED_SOURCES` (default `Uniswap_V3`)
+
 **Auto-install/run**
 
 Alternatively, if PeTTa is already installed and the latest version pulled (v1.0.2 or latest commit), then, running the following MeTTa file from the root folder, installs and runs MeTTaClaw (assuming OPENAI_API_KEY is set):
@@ -74,7 +128,3 @@ Shell output of the actual invocation of the generated MeTTa code:
 System also added it into its Atom Space storage (embedding vector omitted):
 
 <img width="379" height="69" alt="image" src="https://github.com/user-attachments/assets/6aa59deb-33b4-42b9-a535-ae153b4b7a18" />
-
-
-
-
