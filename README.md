@@ -121,6 +121,7 @@ Recommended environment variables:
 - `EVM_INTENT_TTL_SECONDS` (example: `120`)
 - `EVM_MAX_TRADES_PER_HOUR` (example: `3`)
 - `ZEROX_API_KEY` (optional)
+- `ZEROX_TIMEOUT_SECONDS` (default `20`)
 - `EVM_INCLUDED_SOURCES` (default `Uniswap_V3`)
 - `GMX_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
 - `GAINS_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)

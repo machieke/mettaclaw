@@ -6,7 +6,9 @@ import uuid
 from collections import deque
 
 import requests
+from channels.evm_config import build_runtime_config
 from channels.evm_protocols import load_plugins as _load_protocol_plugins
+from channels.evm_protocols import zerox_swap as _zerox_swap
 from channels.evm_protocols.registry import registry as _protocol_registry
 
 _lock = threading.Lock()
@@ -69,63 +71,14 @@ def _to_int(value):
     return int(raw)
 
 
-def _zeroex_base_url(chain_id):
-    return {
-        1: "https://api.0x.org",
-        8453: "https://base.api.0x.org",
-        137: "https://polygon.api.0x.org",
-        42161: "https://arbitrum.api.0x.org",
-    }.get(chain_id, "https://api.0x.org")
-
-
 def _cfg():
-    raw_allowlist = os.getenv("EVM_ALLOWLIST_JSON", "{}")
-    try:
-        parsed = json.loads(raw_allowlist)
-    except Exception:
-        parsed = {}
-    allowlist = {}
-    if isinstance(parsed, dict):
-        for symbol, addr in parsed.items():
-            sym = _norm_symbol(symbol)
-            norm = _norm_addr(addr)
-            if sym and norm:
-                allowlist[sym] = norm
-
-    chain_id = _env_int("EVM_CHAIN_ID", 1)
-    mode = os.getenv("EVM_MODE", "paper").strip().lower() or "paper"
-    wallet = _norm_addr(os.getenv("EVM_WALLET_ADDRESS", ""))
-    rpc_url = os.getenv("EVM_RPC_URL", "").strip()
-    api_key = os.getenv("ZEROX_API_KEY", "").strip()
-    included_sources = os.getenv("EVM_INCLUDED_SOURCES", "Uniswap_V3").strip()
-    cfg = {
-        "mode": mode,
-        "chain_id": chain_id,
-        "wallet": wallet,
-        "rpc_url": rpc_url,
-        "private_key": os.getenv("EVM_PRIVATE_KEY", "").strip(),
-        "allowlist": allowlist,
-        "max_slippage_bps": _env_int("EVM_MAX_SLIPPAGE_BPS", 100),
-        "max_trade_wei": _env_int("EVM_MAX_TRADE_WEI", 10**18),
-        "intent_ttl_seconds": _env_int("EVM_INTENT_TTL_SECONDS", 120),
-        "max_trades_per_hour": _env_int("EVM_MAX_TRADES_PER_HOUR", 3),
-        "max_leverage_x": _env_int("EVM_MAX_LEVERAGE_X", 25),
-        "adapter_timeout_seconds": _env_int("ADAPTER_TIMEOUT_SECONDS", 20),
-        "adapter_api_key": os.getenv("PROTOCOL_ADAPTER_API_KEY", "").strip(),
-        "zeroex_base_url": _zeroex_base_url(chain_id),
-        "zeroex_api_key": api_key,
-        "included_sources": included_sources,
-    }
-
-    for plugin in _protocol_registry.iter_plugins():
-        cfg[plugin.adapter_config_key] = os.getenv(plugin.adapter_env_var, "").strip()
-        for param in plugin.config_params:
-            default = param.default(cfg) if callable(param.default) else param.default
-            if param.value_type == "int":
-                cfg[param.key] = _env_int(param.env_var, default)
-            else:
-                cfg[param.key] = os.getenv(param.env_var, str(default)).strip()
-    return cfg
+    return build_runtime_config(
+        protocol_registry=_protocol_registry,
+        env_int=_env_int,
+        norm_symbol=_norm_symbol,
+        norm_addr=_norm_addr,
+        extra_schemas=(_zerox_swap.ZEROX_CONFIG_SCHEMA,),
+    )
 
 
 def _policy_check(token_in, token_out, amount_in_wei, slippage_bps, cfg):
@@ -204,29 +157,6 @@ def _call_protocol_confirm(cfg, protocol, payload):
     )
     if resp.status_code >= 300:
         raise RuntimeError(f"Adapter confirm failed ({resp.status_code}): {resp.text[:300]}")
-    return resp.json()
-
-
-def _zeroex_quote(cfg, sell_token_addr, buy_token_addr, sell_amount_wei, slippage_bps):
-    if not cfg["wallet"]:
-        raise RuntimeError("EVM_WALLET_ADDRESS is required")
-    params = {
-        "chainId": cfg["chain_id"],
-        "sellToken": sell_token_addr,
-        "buyToken": buy_token_addr,
-        "sellAmount": str(sell_amount_wei),
-        "taker": cfg["wallet"],
-        "slippageBps": int(slippage_bps),
-    }
-    if cfg["included_sources"]:
-        params["includedSources"] = cfg["included_sources"]
-    headers = {"0x-version": "v2"}
-    if cfg["zeroex_api_key"]:
-        headers["0x-api-key"] = cfg["zeroex_api_key"]
-    url = f"{cfg['zeroex_base_url']}/swap/allowance-holder/quote"
-    resp = requests.get(url, params=params, headers=headers, timeout=20)
-    if resp.status_code != 200:
-        raise RuntimeError(f"Quote failed ({resp.status_code}): {resp.text[:300]}")
     return resp.json()
 
 
@@ -458,7 +388,7 @@ def evm_quote(token_in_symbol, token_out_symbol, amount_in_wei):
         return _error(code, message, {"skill": "evm_quote"})
 
     try:
-        quote = _zeroex_quote(
+        quote = _zerox_swap.quote(
             cfg,
             cfg["allowlist"][token_in],
             cfg["allowlist"][token_out],
@@ -504,7 +434,7 @@ def evm_prepare_swap(token_in_symbol, token_out_symbol, amount_in_wei, max_slipp
             return _error("rate_limited", "Trade rate limit exceeded")
 
     try:
-        quote = _zeroex_quote(
+        quote = _zerox_swap.quote(
             cfg,
             cfg["allowlist"][token_in],
             cfg["allowlist"][token_out],
@@ -563,32 +493,6 @@ def perp_confirm_intent(intent_id):
         paper_status="executed_paper_perp",
         paper_hash_fill="e",
     )
-
-
-def _build_live_tx(cfg, intent):
-    quote = intent["quote"]
-    to_addr = _norm_addr(quote.get("to", ""))
-    data = str(quote.get("data", "0x"))
-    if not to_addr or not data.startswith("0x"):
-        raise RuntimeError("Invalid quote tx payload")
-
-    nonce = _to_int(_rpc_call(cfg, "eth_getTransactionCount", [cfg["wallet"], "pending"]))
-    tx = {
-        "chainId": cfg["chain_id"],
-        "to": to_addr,
-        "data": data,
-        "value": _to_int(quote.get("value", "0")),
-        "nonce": nonce,
-        "gas": _to_int(quote.get("gas", "0")) or 300000,
-    }
-    if quote.get("maxFeePerGas") and quote.get("maxPriorityFeePerGas"):
-        tx["maxFeePerGas"] = _to_int(quote["maxFeePerGas"])
-        tx["maxPriorityFeePerGas"] = _to_int(quote["maxPriorityFeePerGas"])
-    else:
-        gas_price = quote.get("gasPrice")
-        if gas_price:
-            tx["gasPrice"] = _to_int(gas_price)
-    return tx
 
 
 def _build_live_tx_from_adapter(cfg, tx_payload):
@@ -662,7 +566,7 @@ def evm_confirm_swap(intent_id):
         )
 
     try:
-        tx = _build_live_tx(cfg, intent)
+        tx = _zerox_swap.build_live_tx(cfg, intent, _to_int, _norm_addr, _rpc_call)
         tx_hash = _sign_and_send_live_tx(cfg, tx)
         with _lock:
             intent["status"] = "executed_live"
