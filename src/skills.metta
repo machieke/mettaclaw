@@ -23,6 +23,26 @@
        "- Confirm prepared EVM swap intent: (evm-confirm-swap intentId)"
        ""))
 
+(= (getGmxSkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare GMX perp order intent: (gmx-prepare-order market side collateralSymbol collateralAmountWei leverageX maxSlippageBps)"
+       ""))
+
+(= (getGainsSkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare Gains Network trade intent: (gains-prepare-trade pair side collateralSymbol collateralAmountWei leverageX maxSlippageBps)"
+       ""))
+
+(= (getDydxSkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare dYdX order intent: (dydx-prepare-order market side size price maxSlippageBps)"
+       ""))
+
+(= (getPerpConfirmSkill $trusted)
+   (if (== $trusted 1)
+       "- Confirm prepared perp intent: (perp-confirm-intent intentId)"
+       ""))
+
 (= (getSkills $trusted)
    (;INTERNAL:
     "- Remember a particular string such as skills and memories: (remember string)"
@@ -39,7 +59,11 @@
     (getEvmBalanceSkill $trusted)
     (getEvmQuoteSkill $trusted)
     (getEvmPrepareSkill $trusted)
-    (getEvmConfirmSkill $trusted)))
+    (getEvmConfirmSkill $trusted)
+    (getGmxSkill $trusted)
+    (getGainsSkill $trusted)
+    (getDydxSkill $trusted)
+    (getPerpConfirmSkill $trusted)))
 
 (= (read-file $file)
    (progn (translatePredicate (exists_file $file))
@@ -72,6 +96,18 @@
 (= (evm-confirm-swap $intentId)
    (py-call (evmtrade.evm_confirm_swap $intentId)))
 
+(= (gmx-prepare-order $market $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps)
+   (py-call (evmtrade.gmx_prepare_order $market $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps)))
+
+(= (gains-prepare-trade $pair $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps)
+   (py-call (evmtrade.gains_prepare_trade $pair $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps)))
+
+(= (dydx-prepare-order $market $side $size $price $maxSlippageBps)
+   (py-call (evmtrade.dydx_prepare_order $market $side $size $price $maxSlippageBps)))
+
+(= (perp-confirm-intent $intentId)
+   (py-call (evmtrade.perp_confirm_intent $intentId)))
+
 (= (executeCommand (shell $cmd) 0)
    BLOCKED_UNTRUSTED_SHELL)
 
@@ -85,6 +121,18 @@
    BLOCKED_UNTRUSTED_EVM)
 
 (= (executeCommand (evm-confirm-swap $intentId) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (gmx-prepare-order $market $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (gains-prepare-trade $pair $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (dydx-prepare-order $market $side $size $price $maxSlippageBps) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (perp-confirm-intent $intentId) 0)
    BLOCKED_UNTRUSTED_EVM)
 
 (= (executeCommand $s $trusted)

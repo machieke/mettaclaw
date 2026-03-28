@@ -50,6 +50,13 @@ def _norm_symbol(value):
     return str(value or "").strip().upper()
 
 
+def _norm_side(value):
+    side = str(value or "").strip().lower()
+    if side in ("long", "short", "buy", "sell"):
+        return side
+    return ""
+
+
 def _to_int(value):
     if isinstance(value, int):
         return value
@@ -99,6 +106,15 @@ def _cfg():
         "max_trade_wei": _env_int("EVM_MAX_TRADE_WEI", 10**18),
         "intent_ttl_seconds": _env_int("EVM_INTENT_TTL_SECONDS", 120),
         "max_trades_per_hour": _env_int("EVM_MAX_TRADES_PER_HOUR", 3),
+        "max_leverage_x": _env_int("EVM_MAX_LEVERAGE_X", 25),
+        "gmx_max_leverage_x": _env_int("GMX_MAX_LEVERAGE_X", _env_int("EVM_MAX_LEVERAGE_X", 25)),
+        "gains_max_leverage_x": _env_int("GAINS_MAX_LEVERAGE_X", _env_int("EVM_MAX_LEVERAGE_X", 25)),
+        "dydx_max_notional_usd": _env_int("DYDX_MAX_NOTIONAL_USD", 10000),
+        "adapter_timeout_seconds": _env_int("ADAPTER_TIMEOUT_SECONDS", 20),
+        "adapter_api_key": os.getenv("PROTOCOL_ADAPTER_API_KEY", "").strip(),
+        "gmx_adapter_url": os.getenv("GMX_ADAPTER_URL", "").strip(),
+        "gains_adapter_url": os.getenv("GAINS_ADAPTER_URL", "").strip(),
+        "dydx_adapter_url": os.getenv("DYDX_ADAPTER_URL", "").strip(),
         "zeroex_base_url": _zeroex_base_url(chain_id),
         "zeroex_api_key": api_key,
         "included_sources": included_sources,
@@ -137,6 +153,54 @@ def _rpc_call(cfg, method, params):
     if "error" in data:
         raise RuntimeError(str(data["error"]))
     return data["result"]
+
+
+def _adapter_url_for_protocol(cfg, protocol):
+    if protocol == "gmx":
+        return cfg["gmx_adapter_url"]
+    if protocol == "gains_network":
+        return cfg["gains_adapter_url"]
+    if protocol == "dydx":
+        return cfg["dydx_adapter_url"]
+    return ""
+
+
+def _call_protocol_prepare(cfg, protocol, payload):
+    base_url = _adapter_url_for_protocol(cfg, protocol)
+    if not base_url:
+        return {"status": "adapter_not_configured"}
+    headers = {"Content-Type": "application/json"}
+    if cfg["adapter_api_key"]:
+        headers["Authorization"] = f"Bearer {cfg['adapter_api_key']}"
+    url = base_url.rstrip("/") + "/prepare"
+    resp = requests.post(
+        url,
+        json={"protocol": protocol, "payload": payload, "chain_id": cfg["chain_id"]},
+        headers=headers,
+        timeout=cfg["adapter_timeout_seconds"],
+    )
+    if resp.status_code >= 300:
+        raise RuntimeError(f"Adapter prepare failed ({resp.status_code}): {resp.text[:300]}")
+    return resp.json()
+
+
+def _call_protocol_confirm(cfg, protocol, payload):
+    base_url = _adapter_url_for_protocol(cfg, protocol)
+    if not base_url:
+        raise RuntimeError("Protocol adapter URL is not configured")
+    headers = {"Content-Type": "application/json"}
+    if cfg["adapter_api_key"]:
+        headers["Authorization"] = f"Bearer {cfg['adapter_api_key']}"
+    url = base_url.rstrip("/") + "/confirm"
+    resp = requests.post(
+        url,
+        json={"protocol": protocol, "payload": payload, "chain_id": cfg["chain_id"]},
+        headers=headers,
+        timeout=cfg["adapter_timeout_seconds"],
+    )
+    if resp.status_code >= 300:
+        raise RuntimeError(f"Adapter confirm failed ({resp.status_code}): {resp.text[:300]}")
+    return resp.json()
 
 
 def _zeroex_quote(cfg, sell_token_addr, buy_token_addr, sell_amount_wei, slippage_bps):
@@ -178,6 +242,40 @@ def _intent_summary(intent):
         "min_buy_amount_wei": str(min_buy),
         "expires_at": intent["expires_at"],
     }
+
+
+def _perp_intent_summary(intent):
+    return {
+        "intent_id": intent["intent_id"],
+        "status": intent["status"],
+        "mode": intent["mode"],
+        "chain_id": intent["chain_id"],
+        "intent_kind": intent["intent_kind"],
+        "expires_at": intent["expires_at"],
+        "payload": intent["payload"],
+    }
+
+
+def _prepare_perp_intent(intent_kind, payload, cfg):
+    now_ts = int(time.time())
+    with _lock:
+        if not _check_rate_limit(cfg, now_ts):
+            return None, _error("rate_limited", "Trade rate limit exceeded")
+    intent_id = uuid.uuid4().hex
+    intent = {
+        "intent_id": intent_id,
+        "created_at": now_ts,
+        "expires_at": now_ts + cfg["intent_ttl_seconds"],
+        "status": "prepared",
+        "mode": cfg["mode"],
+        "chain_id": cfg["chain_id"],
+        "intent_kind": intent_kind,
+        "payload": payload,
+        "tx_hash": "",
+    }
+    with _lock:
+        _intents[intent_id] = intent
+    return intent, None
 
 
 def evm_balance(token_symbol):
@@ -307,6 +405,233 @@ def evm_prepare_swap(token_in_symbol, token_out_symbol, amount_in_wei, max_slipp
     )
 
 
+def gmx_prepare_order(
+    market,
+    side,
+    collateral_symbol,
+    collateral_amount_wei,
+    leverage_x,
+    max_slippage_bps,
+):
+    cfg = _cfg()
+    norm_side = _norm_side(side)
+    if norm_side not in ("long", "short"):
+        return _error("invalid_side", "side must be long or short")
+    collateral = _norm_symbol(collateral_symbol)
+    if collateral not in cfg["allowlist"]:
+        return _error("token_not_allowlisted", "Collateral token is not allowlisted")
+    try:
+        collateral_amount = _to_int(collateral_amount_wei)
+        leverage = _to_int(leverage_x)
+        slippage_bps = _to_int(max_slippage_bps)
+    except Exception:
+        return _error("invalid_args", "amount/leverage/slippage must be integer strings")
+    if collateral_amount <= 0:
+        return _error("invalid_amount", "Collateral amount must be positive")
+    if collateral_amount > cfg["max_trade_wei"]:
+        return _error("max_trade_exceeded", "Collateral exceeds max trade size")
+    if leverage <= 0 or leverage > cfg["gmx_max_leverage_x"]:
+        return _error("invalid_leverage", "Leverage exceeds configured maximum")
+    if slippage_bps < 0 or slippage_bps > cfg["max_slippage_bps"]:
+        return _error("slippage_exceeded", "Slippage exceeds configured maximum")
+    if cfg["chain_id"] not in (42161, 43114):
+        return _error("unsupported_chain", "GMX skill expects chain 42161 or 43114")
+
+    payload = {
+        "protocol": "gmx",
+        "market": str(market).strip(),
+        "side": norm_side,
+        "collateral_symbol": collateral,
+        "collateral_address": cfg["allowlist"][collateral],
+        "collateral_amount_wei": str(collateral_amount),
+        "leverage_x": leverage,
+        "max_slippage_bps": slippage_bps,
+    }
+    try:
+        payload["adapter_prepare"] = _call_protocol_prepare(cfg, "gmx", payload)
+    except Exception as exc:
+        return _error("adapter_prepare_failed", str(exc), {"skill": "gmx_prepare_order"})
+    intent, err = _prepare_perp_intent("gmx_order", payload, cfg)
+    if err:
+        return err
+    return _ok(
+        {
+            "skill": "gmx_prepare_order",
+            "message": "GMX intent prepared. Call perp_confirm_intent(intent_id). Live mode uses GMX_ADAPTER_URL/confirm.",
+            **_perp_intent_summary(intent),
+        }
+    )
+
+
+def gains_prepare_trade(
+    pair,
+    side,
+    collateral_symbol,
+    collateral_amount_wei,
+    leverage_x,
+    max_slippage_bps,
+):
+    cfg = _cfg()
+    norm_side = _norm_side(side)
+    if norm_side not in ("long", "short"):
+        return _error("invalid_side", "side must be long or short")
+    collateral = _norm_symbol(collateral_symbol)
+    if collateral not in cfg["allowlist"]:
+        return _error("token_not_allowlisted", "Collateral token is not allowlisted")
+    try:
+        collateral_amount = _to_int(collateral_amount_wei)
+        leverage = _to_int(leverage_x)
+        slippage_bps = _to_int(max_slippage_bps)
+    except Exception:
+        return _error("invalid_args", "amount/leverage/slippage must be integer strings")
+    if collateral_amount <= 0:
+        return _error("invalid_amount", "Collateral amount must be positive")
+    if collateral_amount > cfg["max_trade_wei"]:
+        return _error("max_trade_exceeded", "Collateral exceeds max trade size")
+    if leverage <= 0 or leverage > cfg["gains_max_leverage_x"]:
+        return _error("invalid_leverage", "Leverage exceeds configured maximum")
+    if slippage_bps < 0 or slippage_bps > cfg["max_slippage_bps"]:
+        return _error("slippage_exceeded", "Slippage exceeds configured maximum")
+
+    payload = {
+        "protocol": "gains_network",
+        "pair": str(pair).strip(),
+        "side": norm_side,
+        "collateral_symbol": collateral,
+        "collateral_address": cfg["allowlist"][collateral],
+        "collateral_amount_wei": str(collateral_amount),
+        "leverage_x": leverage,
+        "max_slippage_bps": slippage_bps,
+    }
+    try:
+        payload["adapter_prepare"] = _call_protocol_prepare(cfg, "gains_network", payload)
+    except Exception as exc:
+        return _error("adapter_prepare_failed", str(exc), {"skill": "gains_prepare_trade"})
+    intent, err = _prepare_perp_intent("gains_trade", payload, cfg)
+    if err:
+        return err
+    return _ok(
+        {
+            "skill": "gains_prepare_trade",
+            "message": "Gains intent prepared. Call perp_confirm_intent(intent_id). Live mode uses GAINS_ADAPTER_URL/confirm.",
+            **_perp_intent_summary(intent),
+        }
+    )
+
+
+def dydx_prepare_order(market, side, size, price, max_slippage_bps):
+    cfg = _cfg()
+    norm_side = _norm_side(side)
+    if norm_side not in ("buy", "sell"):
+        return _error("invalid_side", "side must be buy or sell for dYdX")
+    try:
+        size_value = float(str(size).strip())
+        price_value = float(str(price).strip())
+        slippage_bps = _to_int(max_slippage_bps)
+    except Exception:
+        return _error("invalid_args", "size/price/slippage format is invalid")
+    if size_value <= 0 or price_value <= 0:
+        return _error("invalid_order", "size and price must be positive")
+    if int(size_value * price_value) > cfg["dydx_max_notional_usd"]:
+        return _error("max_notional_exceeded", "Order notional exceeds configured maximum")
+    if slippage_bps < 0 or slippage_bps > cfg["max_slippage_bps"]:
+        return _error("slippage_exceeded", "Slippage exceeds configured maximum")
+
+    payload = {
+        "protocol": "dydx",
+        "market": str(market).strip(),
+        "side": norm_side,
+        "size": str(size_value),
+        "price": str(price_value),
+        "notional_usd": str(size_value * price_value),
+        "max_slippage_bps": slippage_bps,
+    }
+    try:
+        payload["adapter_prepare"] = _call_protocol_prepare(cfg, "dydx", payload)
+    except Exception as exc:
+        return _error("adapter_prepare_failed", str(exc), {"skill": "dydx_prepare_order"})
+    intent, err = _prepare_perp_intent("dydx_order", payload, cfg)
+    if err:
+        return err
+    return _ok(
+        {
+            "skill": "dydx_prepare_order",
+            "message": "dYdX intent prepared. Call perp_confirm_intent(intent_id). Live mode uses DYDX_ADAPTER_URL/confirm.",
+            **_perp_intent_summary(intent),
+        }
+    )
+
+
+def perp_confirm_intent(intent_id):
+    cfg = _cfg()
+    iid = str(intent_id or "").strip()
+    if not iid:
+        return _error("invalid_intent", "intent_id is required")
+    now_ts = int(time.time())
+    with _lock:
+        intent = _intents.get(iid)
+        if not intent:
+            return _error("intent_not_found", "Unknown intent_id")
+        if intent.get("intent_kind") not in ("gmx_order", "gains_trade", "dydx_order"):
+            return _error("wrong_intent_kind", "Intent is not a perp intent")
+        if intent["status"] != "prepared":
+            return _error("intent_not_prepared", f"Intent status: {intent['status']}")
+        if now_ts > intent["expires_at"]:
+            intent["status"] = "expired"
+            return _error("intent_expired", "Intent expired")
+        if not _check_rate_limit(cfg, now_ts):
+            return _error("rate_limited", "Trade rate limit exceeded")
+
+    if cfg["mode"] != "paper":
+        kind_to_protocol = {
+            "gmx_order": "gmx",
+            "gains_trade": "gains_network",
+            "dydx_order": "dydx",
+        }
+        protocol = kind_to_protocol[intent["intent_kind"]]
+        try:
+            confirm_resp = _call_protocol_confirm(cfg, protocol, intent["payload"])
+            tx_hash = ""
+            if isinstance(confirm_resp, dict) and confirm_resp.get("tx_hash"):
+                tx_hash = str(confirm_resp["tx_hash"])
+            elif isinstance(confirm_resp, dict) and confirm_resp.get("tx"):
+                tx = _build_live_tx_from_adapter(cfg, confirm_resp["tx"])
+                tx_hash = _sign_and_send_live_tx(cfg, tx)
+            elif protocol == "dydx":
+                tx_hash = "dydx:" + iid[:16]
+            else:
+                return _error("adapter_confirm_invalid", "Adapter confirm response missing tx data")
+            with _lock:
+                intent["status"] = "executed_live_perp"
+                intent["tx_hash"] = tx_hash
+                intent["payload"]["adapter_confirm"] = confirm_resp
+                _trade_timestamps.append(now_ts)
+            return _ok(
+                {
+                    "skill": "perp_confirm_intent",
+                    "mode": "live",
+                    "tx_hash": tx_hash,
+                    **_perp_intent_summary(intent),
+                }
+            )
+        except Exception as exc:
+            return _error("live_confirm_failed", str(exc), {"skill": "perp_confirm_intent"})
+
+    fake_hash = "0x" + ("e" * 56) + iid[:8]
+    with _lock:
+        intent["status"] = "executed_paper_perp"
+        intent["tx_hash"] = fake_hash
+        _trade_timestamps.append(now_ts)
+    return _ok(
+        {
+            "skill": "perp_confirm_intent",
+            "mode": "paper",
+            "tx_hash": fake_hash,
+            **_perp_intent_summary(intent),
+        }
+    )
+
+
 def _build_live_tx(cfg, intent):
     quote = intent["quote"]
     to_addr = _norm_addr(quote.get("to", ""))
@@ -331,6 +656,42 @@ def _build_live_tx(cfg, intent):
         if gas_price:
             tx["gasPrice"] = _to_int(gas_price)
     return tx
+
+
+def _build_live_tx_from_adapter(cfg, tx_payload):
+    to_addr = _norm_addr(tx_payload.get("to", ""))
+    data = str(tx_payload.get("data", "0x"))
+    if not to_addr or not data.startswith("0x"):
+        raise RuntimeError("Adapter tx payload must include to/data")
+    if tx_payload.get("nonce") is None:
+        nonce = _to_int(_rpc_call(cfg, "eth_getTransactionCount", [cfg["wallet"], "pending"]))
+    else:
+        nonce = _to_int(tx_payload["nonce"])
+    tx = {
+        "chainId": cfg["chain_id"],
+        "to": to_addr,
+        "data": data,
+        "value": _to_int(tx_payload.get("value", "0")),
+        "nonce": nonce,
+        "gas": _to_int(tx_payload.get("gas", "0")) or 600000,
+    }
+    if tx_payload.get("maxFeePerGas") and tx_payload.get("maxPriorityFeePerGas"):
+        tx["maxFeePerGas"] = _to_int(tx_payload["maxFeePerGas"])
+        tx["maxPriorityFeePerGas"] = _to_int(tx_payload["maxPriorityFeePerGas"])
+    elif tx_payload.get("gasPrice"):
+        tx["gasPrice"] = _to_int(tx_payload["gasPrice"])
+    return tx
+
+
+def _sign_and_send_live_tx(cfg, tx):
+    if not cfg["private_key"]:
+        raise RuntimeError("EVM_PRIVATE_KEY is required for live mode")
+    try:
+        from eth_account import Account
+    except Exception:
+        raise RuntimeError("eth-account is required for live mode")
+    signed = Account.sign_transaction(tx, cfg["private_key"])
+    return _rpc_call(cfg, "eth_sendRawTransaction", [signed.raw_transaction.hex()])
 
 
 def evm_confirm_swap(intent_id):
@@ -367,18 +728,9 @@ def evm_confirm_swap(intent_id):
             }
         )
 
-    if not cfg["private_key"]:
-        return _error("missing_private_key", "EVM_PRIVATE_KEY is required for live mode")
-
-    try:
-        from eth_account import Account
-    except Exception:
-        return _error("missing_dependency", "eth-account is required for live mode")
-
     try:
         tx = _build_live_tx(cfg, intent)
-        signed = Account.sign_transaction(tx, cfg["private_key"])
-        tx_hash = _rpc_call(cfg, "eth_sendRawTransaction", [signed.raw_transaction.hex()])
+        tx_hash = _sign_and_send_live_tx(cfg, tx)
         with _lock:
             intent["status"] = "executed_live"
             intent["tx_hash"] = tx_hash

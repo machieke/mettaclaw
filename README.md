@@ -75,6 +75,10 @@ The repository includes a minimal EVM trading skill module with intent-based exe
 - `evm-quote tokenIn tokenOut amountInWei`
 - `evm-prepare-swap tokenIn tokenOut amountInWei maxSlippageBps`
 - `evm-confirm-swap intentId`
+- `gmx-prepare-order market side collateralSymbol collateralAmountWei leverageX maxSlippageBps`
+- `gains-prepare-trade pair side collateralSymbol collateralAmountWei leverageX maxSlippageBps`
+- `dydx-prepare-order market side size price maxSlippageBps`
+- `perp-confirm-intent intentId`
 
 Security defaults:
 
@@ -83,6 +87,7 @@ Security defaults:
 - max slippage and max trade size policy checks.
 - per-hour trade rate limiting.
 - intent TTL required before confirmation.
+- GMX/Gains/dYdX commands are intent-based and default to paper execution.
 
 Recommended environment variables:
 
@@ -94,10 +99,19 @@ Recommended environment variables:
 - `EVM_ALLOWLIST_JSON` (example: `{"USDC":"0xa0b8...","WETH":"0xC02a..."}`)
 - `EVM_MAX_SLIPPAGE_BPS` (example: `100`)
 - `EVM_MAX_TRADE_WEI` (example: `1000000000000000000`)
+- `EVM_MAX_LEVERAGE_X` (example: `25`)
+- `GMX_MAX_LEVERAGE_X` (optional override)
+- `GAINS_MAX_LEVERAGE_X` (optional override)
+- `DYDX_MAX_NOTIONAL_USD` (example: `10000`)
 - `EVM_INTENT_TTL_SECONDS` (example: `120`)
 - `EVM_MAX_TRADES_PER_HOUR` (example: `3`)
 - `ZEROX_API_KEY` (optional)
 - `EVM_INCLUDED_SOURCES` (default `Uniswap_V3`)
+- `GMX_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
+- `GAINS_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
+- `DYDX_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
+- `PROTOCOL_ADAPTER_API_KEY` (optional bearer token)
+- `ADAPTER_TIMEOUT_SECONDS` (default `20`)
 
 **Auto-install/run**
 
