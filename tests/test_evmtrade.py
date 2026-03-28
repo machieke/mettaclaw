@@ -109,6 +109,30 @@ class EvmTradeTest(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertEqual("wrong_intent_kind", result["error"])
 
+    def test_hyperliquid_prepare_and_confirm_paper(self):
+        prepared = self._decode(
+            evmtrade.hyperliquid_prepare_order("ETH-USD", "long", "USDC", "1000000", "5", "50")
+        )
+        self.assertTrue(prepared["ok"])
+        self.assertEqual("hyperliquid_order", prepared["intent_kind"])
+
+        confirmed = self._decode(evmtrade.perp_confirm_intent(prepared["intent_id"]))
+        self.assertTrue(confirmed["ok"])
+        self.assertEqual("paper", confirmed["mode"])
+        self.assertEqual("executed_paper_perp", confirmed["status"])
+
+    def test_aster_prepare_rejects_excess_leverage(self):
+        result = self._decode(
+            evmtrade.aster_prepare_order("ETH-USD", "long", "USDC", "1000000", "999", "50")
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual("invalid_leverage", result["error"])
+
+    def test_lighter_prepare_enforces_notional_limit(self):
+        result = self._decode(evmtrade.lighter_prepare_order("BTC-USD", "buy", "2", "10000", "50"))
+        self.assertFalse(result["ok"])
+        self.assertEqual("max_notional_exceeded", result["error"])
+
 
 if __name__ == "__main__":
     unittest.main()

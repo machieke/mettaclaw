@@ -38,6 +38,21 @@
        "- Prepare dYdX order intent: (dydx-prepare-order market side size price maxSlippageBps)"
        ""))
 
+(= (getHyperliquidSkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare Hyperliquid perp order intent: (hyperliquid-prepare-order market side collateralSymbol collateralAmountWei leverageX maxSlippageBps)"
+       ""))
+
+(= (getAsterSkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare Aster perp order intent: (aster-prepare-order market side collateralSymbol collateralAmountWei leverageX maxSlippageBps)"
+       ""))
+
+(= (getLighterSkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare Lighter perp order intent: (lighter-prepare-order market side size price maxSlippageBps)"
+       ""))
+
 (= (getPerpConfirmSkill $trusted)
    (if (== $trusted 1)
        "- Confirm prepared perp intent: (perp-confirm-intent intentId)"
@@ -88,6 +103,9 @@
     (getGmxSkill $trusted)
     (getGainsSkill $trusted)
     (getDydxSkill $trusted)
+    (getHyperliquidSkill $trusted)
+    (getAsterSkill $trusted)
+    (getLighterSkill $trusted)
     (getPerpConfirmSkill $trusted)
     (getAaveSupplySkill $trusted)
     (getAaveBorrowSkill $trusted)
@@ -135,6 +153,15 @@
 (= (dydx-prepare-order $market $side $size $price $maxSlippageBps)
    (py-call (evmtrade.dydx_prepare_order $market $side $size $price $maxSlippageBps)))
 
+(= (hyperliquid-prepare-order $market $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps)
+   (py-call (evmtrade.hyperliquid_prepare_order $market $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps)))
+
+(= (aster-prepare-order $market $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps)
+   (py-call (evmtrade.aster_prepare_order $market $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps)))
+
+(= (lighter-prepare-order $market $side $size $price $maxSlippageBps)
+   (py-call (evmtrade.lighter_prepare_order $market $side $size $price $maxSlippageBps)))
+
 (= (perp-confirm-intent $intentId)
    (py-call (evmtrade.perp_confirm_intent $intentId)))
 
@@ -175,6 +202,15 @@
    BLOCKED_UNTRUSTED_EVM)
 
 (= (executeCommand (dydx-prepare-order $market $side $size $price $maxSlippageBps) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (hyperliquid-prepare-order $market $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (aster-prepare-order $market $side $collateralSymbol $collateralAmountWei $leverageX $maxSlippageBps) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (lighter-prepare-order $market $side $size $price $maxSlippageBps) 0)
    BLOCKED_UNTRUSTED_EVM)
 
 (= (executeCommand (perp-confirm-intent $intentId) 0)

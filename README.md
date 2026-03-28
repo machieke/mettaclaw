@@ -78,6 +78,9 @@ The repository includes a minimal EVM trading skill module with intent-based exe
 - `gmx-prepare-order market side collateralSymbol collateralAmountWei leverageX maxSlippageBps`
 - `gains-prepare-trade pair side collateralSymbol collateralAmountWei leverageX maxSlippageBps`
 - `dydx-prepare-order market side size price maxSlippageBps`
+- `hyperliquid-prepare-order market side collateralSymbol collateralAmountWei leverageX maxSlippageBps`
+- `aster-prepare-order market side collateralSymbol collateralAmountWei leverageX maxSlippageBps`
+- `lighter-prepare-order market side size price maxSlippageBps`
 - `perp-confirm-intent intentId`
 - `aave-prepare-supply assetSymbol amountWei`
 - `aave-prepare-borrow assetSymbol amountWei rateMode`
@@ -93,6 +96,7 @@ Security defaults:
 - per-hour trade rate limiting.
 - intent TTL required before confirmation.
 - GMX/Gains/dYdX commands are intent-based and default to paper execution.
+- Hyperliquid/Aster/Lighter perp commands are intent-based and default to paper execution.
 - Aave/Morpho lending commands are intent-based and default to paper execution.
 
 Recommended environment variables:
@@ -109,6 +113,9 @@ Recommended environment variables:
 - `GMX_MAX_LEVERAGE_X` (optional override)
 - `GAINS_MAX_LEVERAGE_X` (optional override)
 - `DYDX_MAX_NOTIONAL_USD` (example: `10000`)
+- `HYPERLIQUID_MAX_LEVERAGE_X` (optional override)
+- `ASTER_MAX_LEVERAGE_X` (optional override)
+- `LIGHTER_MAX_NOTIONAL_USD` (example: `10000`)
 - `LENDING_MAX_SUPPLY_WEI` (defaults to `EVM_MAX_TRADE_WEI`)
 - `LENDING_MAX_BORROW_WEI` (defaults to `EVM_MAX_TRADE_WEI`)
 - `EVM_INTENT_TTL_SECONDS` (example: `120`)
@@ -118,6 +125,9 @@ Recommended environment variables:
 - `GMX_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
 - `GAINS_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
 - `DYDX_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
+- `HYPERLIQUID_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
+- `ASTER_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
+- `LIGHTER_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
 - `AAVE_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
 - `MORPHO_ADAPTER_URL` (protocol adapter base URL, expects `/prepare` and `/confirm`)
 - `PROTOCOL_ADAPTER_API_KEY` (optional bearer token)
