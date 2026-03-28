@@ -1,4 +1,4 @@
-from .registry import ProtocolPlugin
+from .registry import PrepareAction, ProtocolPlugin
 
 
 def _prepare_supply(cfg, params, helper):
@@ -76,8 +76,20 @@ def register(registry):
             adapter_env_var="MORPHO_ADAPTER_URL",
             adapter_config_key="morpho_adapter_url",
             prepare_actions={
-                "prepare_supply": _prepare_supply,
-                "prepare_borrow": _prepare_borrow,
+                "prepare_supply": PrepareAction(
+                    name="prepare_supply",
+                    entrypoint="morpho_prepare_supply",
+                    param_names=("asset_symbol", "amount_wei", "market_id"),
+                    success_message="Morpho supply intent prepared. Call lending_confirm_intent(intent_id).",
+                    handler=_prepare_supply,
+                ),
+                "prepare_borrow": PrepareAction(
+                    name="prepare_borrow",
+                    entrypoint="morpho_prepare_borrow",
+                    param_names=("asset_symbol", "amount_wei", "market_id", "max_rate_bps"),
+                    success_message="Morpho borrow intent prepared. Call lending_confirm_intent(intent_id).",
+                    handler=_prepare_borrow,
+                ),
             },
             intent_groups={
                 "morpho_supply": "lending",

@@ -1,4 +1,4 @@
-from .registry import ConfigParam, ProtocolPlugin
+from .registry import ConfigParam, PrepareAction, ProtocolPlugin
 
 
 def _prepare_trade(cfg, params, helper):
@@ -72,7 +72,22 @@ def register(registry):
                     default=lambda cfg: cfg["max_leverage_x"],
                 ),
             ),
-            prepare_actions={"prepare_trade": _prepare_trade},
+            prepare_actions={
+                "prepare_trade": PrepareAction(
+                    name="prepare_trade",
+                    entrypoint="gains_prepare_trade",
+                    param_names=(
+                        "pair",
+                        "side",
+                        "collateral_symbol",
+                        "collateral_amount_wei",
+                        "leverage_x",
+                        "max_slippage_bps",
+                    ),
+                    success_message="Gains intent prepared. Call perp_confirm_intent(intent_id). Live mode uses GAINS_ADAPTER_URL/confirm.",
+                    handler=_prepare_trade,
+                )
+            },
             intent_groups={"gains_trade": "perp"},
         )
     )

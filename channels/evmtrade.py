@@ -290,13 +290,9 @@ def _plugin_prepare_context():
     }
 
 
-def _prepare_protocol_action(protocol, action_name, params, skill_name, success_message):
+def _prepare_protocol_action(protocol, action, params):
     cfg = _cfg()
-    handler = _protocol_registry.get_prepare_handler(protocol, action_name)
-    if not handler:
-        return _error("unsupported_action", f"Unsupported protocol action: {protocol}.{action_name}")
-
-    result = handler(cfg, params, _plugin_prepare_context())
+    result = action.handler(cfg, params, _plugin_prepare_context())
     if not isinstance(result, dict) or not result.get("ok"):
         if isinstance(result, dict):
             return _error(result.get("error", "prepare_failed"), result.get("message", "Prepare failed"))
@@ -307,15 +303,15 @@ def _prepare_protocol_action(protocol, action_name, params, skill_name, success_
     try:
         payload["adapter_prepare"] = _call_protocol_prepare(cfg, protocol, payload)
     except Exception as exc:
-        return _error("adapter_prepare_failed", str(exc), {"skill": skill_name})
+        return _error("adapter_prepare_failed", str(exc), {"skill": action.entrypoint})
 
     intent, err = _prepare_perp_intent(intent_kind, payload, cfg)
     if err:
         return err
     return _ok(
         {
-            "skill": skill_name,
-            "message": success_message,
+            "skill": action.entrypoint,
+            "message": action.success_message,
             **_perp_intent_summary(intent),
         }
     )
@@ -394,6 +390,28 @@ def _confirm_protocol_intent(
             **_perp_intent_summary(intent),
         }
     )
+
+
+def _build_prepare_entrypoint(protocol, action):
+    def _entrypoint(*args):
+        if len(args) != len(action.param_names):
+            return _error(
+                "invalid_args",
+                f"{action.entrypoint} expects {len(action.param_names)} arguments",
+            )
+        params = dict(zip(action.param_names, args))
+        return _prepare_protocol_action(protocol, action, params)
+
+    _entrypoint.__name__ = action.entrypoint
+    return _entrypoint
+
+
+def _register_prepare_entrypoints():
+    for plugin, action in _protocol_registry.iter_prepare_actions():
+        globals()[action.entrypoint] = _build_prepare_entrypoint(plugin.name, action)
+
+
+_register_prepare_entrypoints()
 
 
 def evm_balance(token_symbol):
@@ -520,126 +538,6 @@ def evm_prepare_swap(token_in_symbol, token_out_symbol, amount_in_wei, max_slipp
             "message": "Swap intent prepared. Call evm_confirm_swap(intent_id) to execute.",
             **_intent_summary(intent),
         }
-    )
-
-
-def gmx_prepare_order(
-    market,
-    side,
-    collateral_symbol,
-    collateral_amount_wei,
-    leverage_x,
-    max_slippage_bps,
-):
-    return _prepare_protocol_action(
-        protocol="gmx",
-        action_name="prepare_order",
-        params={
-            "market": market,
-            "side": side,
-            "collateral_symbol": collateral_symbol,
-            "collateral_amount_wei": collateral_amount_wei,
-            "leverage_x": leverage_x,
-            "max_slippage_bps": max_slippage_bps,
-        },
-        skill_name="gmx_prepare_order",
-        success_message="GMX intent prepared. Call perp_confirm_intent(intent_id). Live mode uses GMX_ADAPTER_URL/confirm.",
-    )
-
-
-def gains_prepare_trade(
-    pair,
-    side,
-    collateral_symbol,
-    collateral_amount_wei,
-    leverage_x,
-    max_slippage_bps,
-):
-    return _prepare_protocol_action(
-        protocol="gains_network",
-        action_name="prepare_trade",
-        params={
-            "pair": pair,
-            "side": side,
-            "collateral_symbol": collateral_symbol,
-            "collateral_amount_wei": collateral_amount_wei,
-            "leverage_x": leverage_x,
-            "max_slippage_bps": max_slippage_bps,
-        },
-        skill_name="gains_prepare_trade",
-        success_message="Gains intent prepared. Call perp_confirm_intent(intent_id). Live mode uses GAINS_ADAPTER_URL/confirm.",
-    )
-
-
-def dydx_prepare_order(market, side, size, price, max_slippage_bps):
-    return _prepare_protocol_action(
-        protocol="dydx",
-        action_name="prepare_order",
-        params={
-            "market": market,
-            "side": side,
-            "size": size,
-            "price": price,
-            "max_slippage_bps": max_slippage_bps,
-        },
-        skill_name="dydx_prepare_order",
-        success_message="dYdX intent prepared. Call perp_confirm_intent(intent_id). Live mode uses DYDX_ADAPTER_URL/confirm.",
-    )
-
-
-def aave_prepare_supply(asset_symbol, amount_wei):
-    return _prepare_protocol_action(
-        protocol="aave",
-        action_name="prepare_supply",
-        params={
-            "asset_symbol": asset_symbol,
-            "amount_wei": amount_wei,
-        },
-        skill_name="aave_prepare_supply",
-        success_message="Aave supply intent prepared. Call lending_confirm_intent(intent_id).",
-    )
-
-
-def aave_prepare_borrow(asset_symbol, amount_wei, rate_mode):
-    return _prepare_protocol_action(
-        protocol="aave",
-        action_name="prepare_borrow",
-        params={
-            "asset_symbol": asset_symbol,
-            "amount_wei": amount_wei,
-            "rate_mode": rate_mode,
-        },
-        skill_name="aave_prepare_borrow",
-        success_message="Aave borrow intent prepared. Call lending_confirm_intent(intent_id).",
-    )
-
-
-def morpho_prepare_supply(asset_symbol, amount_wei, market_id):
-    return _prepare_protocol_action(
-        protocol="morpho",
-        action_name="prepare_supply",
-        params={
-            "asset_symbol": asset_symbol,
-            "amount_wei": amount_wei,
-            "market_id": market_id,
-        },
-        skill_name="morpho_prepare_supply",
-        success_message="Morpho supply intent prepared. Call lending_confirm_intent(intent_id).",
-    )
-
-
-def morpho_prepare_borrow(asset_symbol, amount_wei, market_id, max_rate_bps):
-    return _prepare_protocol_action(
-        protocol="morpho",
-        action_name="prepare_borrow",
-        params={
-            "asset_symbol": asset_symbol,
-            "amount_wei": amount_wei,
-            "market_id": market_id,
-            "max_rate_bps": max_rate_bps,
-        },
-        skill_name="morpho_prepare_borrow",
-        success_message="Morpho borrow intent prepared. Call lending_confirm_intent(intent_id).",
     )
 
 

@@ -1,4 +1,4 @@
-from .registry import ConfigParam, ProtocolPlugin
+from .registry import ConfigParam, PrepareAction, ProtocolPlugin
 
 
 def _prepare_order(cfg, params, helper):
@@ -78,7 +78,22 @@ def register(registry):
                     default=lambda cfg: cfg["max_leverage_x"],
                 ),
             ),
-            prepare_actions={"prepare_order": _prepare_order},
+            prepare_actions={
+                "prepare_order": PrepareAction(
+                    name="prepare_order",
+                    entrypoint="gmx_prepare_order",
+                    param_names=(
+                        "market",
+                        "side",
+                        "collateral_symbol",
+                        "collateral_amount_wei",
+                        "leverage_x",
+                        "max_slippage_bps",
+                    ),
+                    success_message="GMX intent prepared. Call perp_confirm_intent(intent_id). Live mode uses GMX_ADAPTER_URL/confirm.",
+                    handler=_prepare_order,
+                )
+            },
             intent_groups={"gmx_order": "perp"},
         )
     )

@@ -1,4 +1,4 @@
-from .registry import ConfigParam, ProtocolPlugin
+from .registry import ConfigParam, PrepareAction, ProtocolPlugin
 
 
 def _prepare_order(cfg, params, helper):
@@ -57,7 +57,15 @@ def register(registry):
                     default=10000,
                 ),
             ),
-            prepare_actions={"prepare_order": _prepare_order},
+            prepare_actions={
+                "prepare_order": PrepareAction(
+                    name="prepare_order",
+                    entrypoint="dydx_prepare_order",
+                    param_names=("market", "side", "size", "price", "max_slippage_bps"),
+                    success_message="dYdX intent prepared. Call perp_confirm_intent(intent_id). Live mode uses DYDX_ADAPTER_URL/confirm.",
+                    handler=_prepare_order,
+                )
+            },
             intent_groups={"dydx_order": "perp"},
             live_tx_hash_fallback=_live_tx_fallback,
         )

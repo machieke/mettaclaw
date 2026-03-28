@@ -1,4 +1,4 @@
-from .registry import ConfigParam, ProtocolPlugin
+from .registry import ConfigParam, PrepareAction, ProtocolPlugin
 
 
 def _prepare_supply(cfg, params, helper):
@@ -76,8 +76,20 @@ def register(registry):
                 ),
             ),
             prepare_actions={
-                "prepare_supply": _prepare_supply,
-                "prepare_borrow": _prepare_borrow,
+                "prepare_supply": PrepareAction(
+                    name="prepare_supply",
+                    entrypoint="aave_prepare_supply",
+                    param_names=("asset_symbol", "amount_wei"),
+                    success_message="Aave supply intent prepared. Call lending_confirm_intent(intent_id).",
+                    handler=_prepare_supply,
+                ),
+                "prepare_borrow": PrepareAction(
+                    name="prepare_borrow",
+                    entrypoint="aave_prepare_borrow",
+                    param_names=("asset_symbol", "amount_wei", "rate_mode"),
+                    success_message="Aave borrow intent prepared. Call lending_confirm_intent(intent_id).",
+                    handler=_prepare_borrow,
+                ),
             },
             intent_groups={
                 "aave_supply": "lending",
