@@ -43,6 +43,31 @@
        "- Confirm prepared perp intent: (perp-confirm-intent intentId)"
        ""))
 
+(= (getAaveSupplySkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare Aave supply intent: (aave-prepare-supply assetSymbol amountWei)"
+       ""))
+
+(= (getAaveBorrowSkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare Aave borrow intent: (aave-prepare-borrow assetSymbol amountWei rateMode)"
+       ""))
+
+(= (getMorphoSupplySkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare Morpho supply intent: (morpho-prepare-supply assetSymbol amountWei marketId)"
+       ""))
+
+(= (getMorphoBorrowSkill $trusted)
+   (if (== $trusted 1)
+       "- Prepare Morpho borrow intent: (morpho-prepare-borrow assetSymbol amountWei marketId maxRateBps)"
+       ""))
+
+(= (getLendingConfirmSkill $trusted)
+   (if (== $trusted 1)
+       "- Confirm prepared lending intent: (lending-confirm-intent intentId)"
+       ""))
+
 (= (getSkills $trusted)
    (;INTERNAL:
     "- Remember a particular string such as skills and memories: (remember string)"
@@ -63,7 +88,12 @@
     (getGmxSkill $trusted)
     (getGainsSkill $trusted)
     (getDydxSkill $trusted)
-    (getPerpConfirmSkill $trusted)))
+    (getPerpConfirmSkill $trusted)
+    (getAaveSupplySkill $trusted)
+    (getAaveBorrowSkill $trusted)
+    (getMorphoSupplySkill $trusted)
+    (getMorphoBorrowSkill $trusted)
+    (getLendingConfirmSkill $trusted)))
 
 (= (read-file $file)
    (progn (translatePredicate (exists_file $file))
@@ -108,6 +138,21 @@
 (= (perp-confirm-intent $intentId)
    (py-call (evmtrade.perp_confirm_intent $intentId)))
 
+(= (aave-prepare-supply $assetSymbol $amountWei)
+   (py-call (evmtrade.aave_prepare_supply $assetSymbol $amountWei)))
+
+(= (aave-prepare-borrow $assetSymbol $amountWei $rateMode)
+   (py-call (evmtrade.aave_prepare_borrow $assetSymbol $amountWei $rateMode)))
+
+(= (morpho-prepare-supply $assetSymbol $amountWei $marketId)
+   (py-call (evmtrade.morpho_prepare_supply $assetSymbol $amountWei $marketId)))
+
+(= (morpho-prepare-borrow $assetSymbol $amountWei $marketId $maxRateBps)
+   (py-call (evmtrade.morpho_prepare_borrow $assetSymbol $amountWei $marketId $maxRateBps)))
+
+(= (lending-confirm-intent $intentId)
+   (py-call (evmtrade.lending_confirm_intent $intentId)))
+
 (= (executeCommand (shell $cmd) 0)
    BLOCKED_UNTRUSTED_SHELL)
 
@@ -133,6 +178,21 @@
    BLOCKED_UNTRUSTED_EVM)
 
 (= (executeCommand (perp-confirm-intent $intentId) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (aave-prepare-supply $assetSymbol $amountWei) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (aave-prepare-borrow $assetSymbol $amountWei $rateMode) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (morpho-prepare-supply $assetSymbol $amountWei $marketId) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (morpho-prepare-borrow $assetSymbol $amountWei $marketId $maxRateBps) 0)
+   BLOCKED_UNTRUSTED_EVM)
+
+(= (executeCommand (lending-confirm-intent $intentId) 0)
    BLOCKED_UNTRUSTED_EVM)
 
 (= (executeCommand $s $trusted)

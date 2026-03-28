@@ -26,6 +26,8 @@ class EvmTradeTest(unittest.TestCase):
         os.environ["EVM_MAX_TRADE_WEI"] = "1000000000000000000"
         os.environ["EVM_MAX_LEVERAGE_X"] = "25"
         os.environ["DYDX_MAX_NOTIONAL_USD"] = "10000"
+        os.environ["LENDING_MAX_SUPPLY_WEI"] = "1000000000000000000"
+        os.environ["LENDING_MAX_BORROW_WEI"] = "1000000000000000000"
         evmtrade._intents.clear()
         evmtrade._trade_timestamps.clear()
 
@@ -71,6 +73,41 @@ class EvmTradeTest(unittest.TestCase):
         result = self._decode(evmtrade.perp_confirm_intent(prepared["intent_id"]))
         self.assertFalse(result["ok"])
         self.assertEqual("live_confirm_failed", result["error"])
+
+    def test_aave_supply_prepare_and_confirm_paper(self):
+        prepared = self._decode(evmtrade.aave_prepare_supply("USDC", "1000000"))
+        self.assertTrue(prepared["ok"])
+        self.assertEqual("aave_supply", prepared["intent_kind"])
+
+        confirmed = self._decode(evmtrade.lending_confirm_intent(prepared["intent_id"]))
+        self.assertTrue(confirmed["ok"])
+        self.assertEqual("paper", confirmed["mode"])
+        self.assertEqual("executed_paper_lending", confirmed["status"])
+
+    def test_aave_borrow_rejects_invalid_rate_mode(self):
+        result = self._decode(evmtrade.aave_prepare_borrow("USDC", "1000000", "foo"))
+        self.assertFalse(result["ok"])
+        self.assertEqual("invalid_rate_mode", result["error"])
+
+    def test_morpho_supply_requires_market_id(self):
+        result = self._decode(evmtrade.morpho_prepare_supply("USDC", "1000000", ""))
+        self.assertFalse(result["ok"])
+        self.assertEqual("invalid_market_id", result["error"])
+
+    def test_morpho_borrow_enforces_limit(self):
+        os.environ["LENDING_MAX_BORROW_WEI"] = "500"
+        result = self._decode(evmtrade.morpho_prepare_borrow("USDC", "1000", "market-1", "250"))
+        self.assertFalse(result["ok"])
+        self.assertEqual("max_borrow_exceeded", result["error"])
+
+    def test_lending_confirm_rejects_perp_intent(self):
+        prepared = self._decode(
+            evmtrade.gmx_prepare_order("ETH-USD", "long", "USDC", "1000000", "5", "50")
+        )
+        self.assertTrue(prepared["ok"])
+        result = self._decode(evmtrade.lending_confirm_intent(prepared["intent_id"]))
+        self.assertFalse(result["ok"])
+        self.assertEqual("wrong_intent_kind", result["error"])
 
 
 if __name__ == "__main__":

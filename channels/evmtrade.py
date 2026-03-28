@@ -110,11 +110,15 @@ def _cfg():
         "gmx_max_leverage_x": _env_int("GMX_MAX_LEVERAGE_X", _env_int("EVM_MAX_LEVERAGE_X", 25)),
         "gains_max_leverage_x": _env_int("GAINS_MAX_LEVERAGE_X", _env_int("EVM_MAX_LEVERAGE_X", 25)),
         "dydx_max_notional_usd": _env_int("DYDX_MAX_NOTIONAL_USD", 10000),
+        "lending_max_supply_wei": _env_int("LENDING_MAX_SUPPLY_WEI", _env_int("EVM_MAX_TRADE_WEI", 10**18)),
+        "lending_max_borrow_wei": _env_int("LENDING_MAX_BORROW_WEI", _env_int("EVM_MAX_TRADE_WEI", 10**18)),
         "adapter_timeout_seconds": _env_int("ADAPTER_TIMEOUT_SECONDS", 20),
         "adapter_api_key": os.getenv("PROTOCOL_ADAPTER_API_KEY", "").strip(),
         "gmx_adapter_url": os.getenv("GMX_ADAPTER_URL", "").strip(),
         "gains_adapter_url": os.getenv("GAINS_ADAPTER_URL", "").strip(),
         "dydx_adapter_url": os.getenv("DYDX_ADAPTER_URL", "").strip(),
+        "aave_adapter_url": os.getenv("AAVE_ADAPTER_URL", "").strip(),
+        "morpho_adapter_url": os.getenv("MORPHO_ADAPTER_URL", "").strip(),
         "zeroex_base_url": _zeroex_base_url(chain_id),
         "zeroex_api_key": api_key,
         "included_sources": included_sources,
@@ -162,6 +166,10 @@ def _adapter_url_for_protocol(cfg, protocol):
         return cfg["gains_adapter_url"]
     if protocol == "dydx":
         return cfg["dydx_adapter_url"]
+    if protocol == "aave":
+        return cfg["aave_adapter_url"]
+    if protocol == "morpho":
+        return cfg["morpho_adapter_url"]
     return ""
 
 
@@ -557,6 +565,239 @@ def dydx_prepare_order(market, side, size, price, max_slippage_bps):
         {
             "skill": "dydx_prepare_order",
             "message": "dYdX intent prepared. Call perp_confirm_intent(intent_id). Live mode uses DYDX_ADAPTER_URL/confirm.",
+            **_perp_intent_summary(intent),
+        }
+    )
+
+
+def aave_prepare_supply(asset_symbol, amount_wei):
+    cfg = _cfg()
+    asset = _norm_symbol(asset_symbol)
+    if asset not in cfg["allowlist"]:
+        return _error("token_not_allowlisted", "Asset token is not allowlisted")
+    try:
+        amount = _to_int(amount_wei)
+    except Exception:
+        return _error("invalid_amount", "amount_wei must be an integer string")
+    if amount <= 0:
+        return _error("invalid_amount", "Supply amount must be positive")
+    if amount > cfg["lending_max_supply_wei"]:
+        return _error("max_supply_exceeded", "Supply amount exceeds configured maximum")
+
+    payload = {
+        "protocol": "aave",
+        "action": "supply",
+        "asset_symbol": asset,
+        "asset_address": cfg["allowlist"][asset],
+        "amount_wei": str(amount),
+    }
+    try:
+        payload["adapter_prepare"] = _call_protocol_prepare(cfg, "aave", payload)
+    except Exception as exc:
+        return _error("adapter_prepare_failed", str(exc), {"skill": "aave_prepare_supply"})
+    intent, err = _prepare_perp_intent("aave_supply", payload, cfg)
+    if err:
+        return err
+    return _ok(
+        {
+            "skill": "aave_prepare_supply",
+            "message": "Aave supply intent prepared. Call lending_confirm_intent(intent_id).",
+            **_perp_intent_summary(intent),
+        }
+    )
+
+
+def aave_prepare_borrow(asset_symbol, amount_wei, rate_mode):
+    cfg = _cfg()
+    asset = _norm_symbol(asset_symbol)
+    mode = str(rate_mode or "").strip().lower()
+    if asset not in cfg["allowlist"]:
+        return _error("token_not_allowlisted", "Asset token is not allowlisted")
+    if mode not in ("stable", "variable"):
+        return _error("invalid_rate_mode", "rate_mode must be stable or variable")
+    try:
+        amount = _to_int(amount_wei)
+    except Exception:
+        return _error("invalid_amount", "amount_wei must be an integer string")
+    if amount <= 0:
+        return _error("invalid_amount", "Borrow amount must be positive")
+    if amount > cfg["lending_max_borrow_wei"]:
+        return _error("max_borrow_exceeded", "Borrow amount exceeds configured maximum")
+
+    payload = {
+        "protocol": "aave",
+        "action": "borrow",
+        "asset_symbol": asset,
+        "asset_address": cfg["allowlist"][asset],
+        "amount_wei": str(amount),
+        "rate_mode": mode,
+    }
+    try:
+        payload["adapter_prepare"] = _call_protocol_prepare(cfg, "aave", payload)
+    except Exception as exc:
+        return _error("adapter_prepare_failed", str(exc), {"skill": "aave_prepare_borrow"})
+    intent, err = _prepare_perp_intent("aave_borrow", payload, cfg)
+    if err:
+        return err
+    return _ok(
+        {
+            "skill": "aave_prepare_borrow",
+            "message": "Aave borrow intent prepared. Call lending_confirm_intent(intent_id).",
+            **_perp_intent_summary(intent),
+        }
+    )
+
+
+def morpho_prepare_supply(asset_symbol, amount_wei, market_id):
+    cfg = _cfg()
+    asset = _norm_symbol(asset_symbol)
+    mid = str(market_id or "").strip()
+    if asset not in cfg["allowlist"]:
+        return _error("token_not_allowlisted", "Asset token is not allowlisted")
+    if not mid:
+        return _error("invalid_market_id", "market_id is required")
+    try:
+        amount = _to_int(amount_wei)
+    except Exception:
+        return _error("invalid_amount", "amount_wei must be an integer string")
+    if amount <= 0:
+        return _error("invalid_amount", "Supply amount must be positive")
+    if amount > cfg["lending_max_supply_wei"]:
+        return _error("max_supply_exceeded", "Supply amount exceeds configured maximum")
+
+    payload = {
+        "protocol": "morpho",
+        "action": "supply",
+        "asset_symbol": asset,
+        "asset_address": cfg["allowlist"][asset],
+        "amount_wei": str(amount),
+        "market_id": mid,
+    }
+    try:
+        payload["adapter_prepare"] = _call_protocol_prepare(cfg, "morpho", payload)
+    except Exception as exc:
+        return _error("adapter_prepare_failed", str(exc), {"skill": "morpho_prepare_supply"})
+    intent, err = _prepare_perp_intent("morpho_supply", payload, cfg)
+    if err:
+        return err
+    return _ok(
+        {
+            "skill": "morpho_prepare_supply",
+            "message": "Morpho supply intent prepared. Call lending_confirm_intent(intent_id).",
+            **_perp_intent_summary(intent),
+        }
+    )
+
+
+def morpho_prepare_borrow(asset_symbol, amount_wei, market_id, max_rate_bps):
+    cfg = _cfg()
+    asset = _norm_symbol(asset_symbol)
+    mid = str(market_id or "").strip()
+    if asset not in cfg["allowlist"]:
+        return _error("token_not_allowlisted", "Asset token is not allowlisted")
+    if not mid:
+        return _error("invalid_market_id", "market_id is required")
+    try:
+        amount = _to_int(amount_wei)
+        max_rate = _to_int(max_rate_bps)
+    except Exception:
+        return _error("invalid_args", "amount_wei and max_rate_bps must be integer strings")
+    if amount <= 0:
+        return _error("invalid_amount", "Borrow amount must be positive")
+    if max_rate < 0:
+        return _error("invalid_rate_limit", "max_rate_bps must be non-negative")
+    if amount > cfg["lending_max_borrow_wei"]:
+        return _error("max_borrow_exceeded", "Borrow amount exceeds configured maximum")
+
+    payload = {
+        "protocol": "morpho",
+        "action": "borrow",
+        "asset_symbol": asset,
+        "asset_address": cfg["allowlist"][asset],
+        "amount_wei": str(amount),
+        "market_id": mid,
+        "max_rate_bps": max_rate,
+    }
+    try:
+        payload["adapter_prepare"] = _call_protocol_prepare(cfg, "morpho", payload)
+    except Exception as exc:
+        return _error("adapter_prepare_failed", str(exc), {"skill": "morpho_prepare_borrow"})
+    intent, err = _prepare_perp_intent("morpho_borrow", payload, cfg)
+    if err:
+        return err
+    return _ok(
+        {
+            "skill": "morpho_prepare_borrow",
+            "message": "Morpho borrow intent prepared. Call lending_confirm_intent(intent_id).",
+            **_perp_intent_summary(intent),
+        }
+    )
+
+
+def lending_confirm_intent(intent_id):
+    cfg = _cfg()
+    iid = str(intent_id or "").strip()
+    if not iid:
+        return _error("invalid_intent", "intent_id is required")
+    now_ts = int(time.time())
+    with _lock:
+        intent = _intents.get(iid)
+        if not intent:
+            return _error("intent_not_found", "Unknown intent_id")
+        if intent.get("intent_kind") not in ("aave_supply", "aave_borrow", "morpho_supply", "morpho_borrow"):
+            return _error("wrong_intent_kind", "Intent is not a lending intent")
+        if intent["status"] != "prepared":
+            return _error("intent_not_prepared", f"Intent status: {intent['status']}")
+        if now_ts > intent["expires_at"]:
+            intent["status"] = "expired"
+            return _error("intent_expired", "Intent expired")
+        if not _check_rate_limit(cfg, now_ts):
+            return _error("rate_limited", "Trade rate limit exceeded")
+
+    if cfg["mode"] != "paper":
+        kind_to_protocol = {
+            "aave_supply": "aave",
+            "aave_borrow": "aave",
+            "morpho_supply": "morpho",
+            "morpho_borrow": "morpho",
+        }
+        protocol = kind_to_protocol[intent["intent_kind"]]
+        try:
+            confirm_resp = _call_protocol_confirm(cfg, protocol, intent["payload"])
+            tx_hash = ""
+            if isinstance(confirm_resp, dict) and confirm_resp.get("tx_hash"):
+                tx_hash = str(confirm_resp["tx_hash"])
+            elif isinstance(confirm_resp, dict) and confirm_resp.get("tx"):
+                tx = _build_live_tx_from_adapter(cfg, confirm_resp["tx"])
+                tx_hash = _sign_and_send_live_tx(cfg, tx)
+            else:
+                return _error("adapter_confirm_invalid", "Adapter confirm response missing tx data")
+            with _lock:
+                intent["status"] = "executed_live_lending"
+                intent["tx_hash"] = tx_hash
+                intent["payload"]["adapter_confirm"] = confirm_resp
+                _trade_timestamps.append(now_ts)
+            return _ok(
+                {
+                    "skill": "lending_confirm_intent",
+                    "mode": "live",
+                    "tx_hash": tx_hash,
+                    **_perp_intent_summary(intent),
+                }
+            )
+        except Exception as exc:
+            return _error("live_confirm_failed", str(exc), {"skill": "lending_confirm_intent"})
+
+    fake_hash = "0x" + ("d" * 56) + iid[:8]
+    with _lock:
+        intent["status"] = "executed_paper_lending"
+        intent["tx_hash"] = fake_hash
+        _trade_timestamps.append(now_ts)
+    return _ok(
+        {
+            "skill": "lending_confirm_intent",
+            "mode": "paper",
+            "tx_hash": fake_hash,
             **_perp_intent_summary(intent),
         }
     )
