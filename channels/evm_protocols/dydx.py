@@ -1,0 +1,64 @@
+from .registry import ConfigParam, ProtocolPlugin
+
+
+def _prepare_order(cfg, params, helper):
+    norm_side = helper["norm_side"](params.get("side"))
+    if norm_side not in ("buy", "sell"):
+        return {"ok": False, "error": "invalid_side", "message": "side must be buy or sell for dYdX"}
+
+    try:
+        size_value = float(str(params.get("size", "")).strip())
+        price_value = float(str(params.get("price", "")).strip())
+        slippage_bps = helper["to_int"](params.get("max_slippage_bps"))
+    except Exception:
+        return {"ok": False, "error": "invalid_args", "message": "size/price/slippage format is invalid"}
+
+    if size_value <= 0 or price_value <= 0:
+        return {"ok": False, "error": "invalid_order", "message": "size and price must be positive"}
+    if int(size_value * price_value) > cfg["dydx_max_notional_usd"]:
+        return {
+            "ok": False,
+            "error": "max_notional_exceeded",
+            "message": "Order notional exceeds configured maximum",
+        }
+    if slippage_bps < 0 or slippage_bps > cfg["max_slippage_bps"]:
+        return {
+            "ok": False,
+            "error": "slippage_exceeded",
+            "message": "Slippage exceeds configured maximum",
+        }
+
+    payload = {
+        "protocol": "dydx",
+        "market": str(params.get("market", "")).strip(),
+        "side": norm_side,
+        "size": str(size_value),
+        "price": str(price_value),
+        "notional_usd": str(size_value * price_value),
+        "max_slippage_bps": slippage_bps,
+    }
+    return {"ok": True, "intent_kind": "dydx_order", "payload": payload}
+
+
+def _live_tx_fallback(intent_id, _intent):
+    return "dydx:" + intent_id[:16]
+
+
+def register(registry):
+    registry.register(
+        ProtocolPlugin(
+            name="dydx",
+            adapter_env_var="DYDX_ADAPTER_URL",
+            adapter_config_key="dydx_adapter_url",
+            config_params=(
+                ConfigParam(
+                    key="dydx_max_notional_usd",
+                    env_var="DYDX_MAX_NOTIONAL_USD",
+                    default=10000,
+                ),
+            ),
+            prepare_actions={"prepare_order": _prepare_order},
+            intent_groups={"dydx_order": "perp"},
+            live_tx_hash_fallback=_live_tx_fallback,
+        )
+    )
