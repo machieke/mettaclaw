@@ -236,6 +236,11 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertTrue(policy["ok"])
 
+        status, listed, _ = self._get("/automation/policies?session_id={}&limit=10".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertTrue(listed["ok"])
+        self.assertGreaterEqual(len(listed["data"]), 1)
+
         status, auto = self._post(
             "/automation/run-auto-enqueue",
             {

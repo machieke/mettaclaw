@@ -388,7 +388,12 @@ class OmegaApiApp:
         )
 
     def _automation_policies(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
         limit_raw = (query.get("limit") or ["100"])[0]
+        self.service.require_admin_from_session(
+            session_id=session_id,
+            admin_token=self._admin_token_from_query(query),
+        )
         rows = self.execution_worker.list_auto_policies(limit=int(limit_raw))
         return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
 
