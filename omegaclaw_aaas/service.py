@@ -583,6 +583,52 @@ class OmegaClawService:
             )
         return out
 
+    def set_feature_flag_from_session(
+        self,
+        session_id: str,
+        key: str,
+        enabled: bool,
+        scope: str = "global",
+        description: str = "",
+        admin_token: Optional[str] = None,
+    ):
+        user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
+        self.admin.set_feature_flag(
+            key=str(key).strip(),
+            enabled=bool(enabled),
+            scope=str(scope).strip() or "global",
+            description=str(description).strip(),
+            actor_user_id=user["user_id"],
+        )
+        return {
+            "key": str(key).strip(),
+            "enabled": bool(enabled),
+            "scope": str(scope).strip() or "global",
+            "description": str(description).strip(),
+        }
+
+    def list_feature_flags_from_session(self, session_id: str, admin_token: Optional[str] = None):
+        user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
+        rows = self.db.query_all(
+            """
+            SELECT key, enabled, scope, description, updated_at
+            FROM feature_flags
+            ORDER BY key ASC
+            """
+        )
+        return [
+            {
+                "key": row["key"],
+                "enabled": bool(row["enabled"]),
+                "scope": row["scope"],
+                "description": row["description"],
+                "updated_at": int(row["updated_at"]),
+            }
+            for row in rows
+        ]
+
     def observability_summary_from_session(
         self,
         session_id: str,

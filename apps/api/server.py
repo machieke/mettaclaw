@@ -60,6 +60,8 @@ class OmegaApiApp:
             return self._admin_venues(query)
         if method == "GET" and path == "/admin/strategies":
             return self._admin_strategies(query)
+        if method == "GET" and path == "/admin/feature-flags":
+            return self._admin_feature_flags(query)
         if method == "GET" and path == "/admin/observability/summary":
             return self._admin_observability_summary(query)
         if method == "GET" and path == "/admin/security/posture":
@@ -98,6 +100,7 @@ class OmegaApiApp:
             "/admin/modes/adapter-isolation": self._admin_mode_adapter_isolation,
             "/admin/venues/toggle": self._admin_venue_toggle,
             "/admin/strategies/toggle": self._admin_strategy_toggle,
+            "/admin/feature-flags/set": self._admin_feature_flag_set,
             "/admin/subscription-plans/upsert": self._admin_subscription_plan_upsert,
             "/admin/maintenance/cleanup": self._admin_maintenance_cleanup,
             "/admin/risk-presets/upsert": self._admin_risk_preset_upsert,
@@ -321,6 +324,16 @@ class OmegaApiApp:
             admin_token=self._admin_token_from_payload(payload),
         )
 
+    def _admin_feature_flag_set(self, payload: Dict[str, Any]):
+        return self.service.set_feature_flag_from_session(
+            session_id=str(payload.get("session_id", "")).strip(),
+            key=str(payload.get("key", "")).strip(),
+            enabled=bool(payload.get("enabled", False)),
+            scope=str(payload.get("scope", "global")).strip(),
+            description=str(payload.get("description", "")).strip(),
+            admin_token=self._admin_token_from_payload(payload),
+        )
+
     def _admin_subscription_plan_upsert(self, payload: Dict[str, Any]):
         return self.service.upsert_subscription_plan_from_session(
             session_id=str(payload.get("session_id", "")).strip(),
@@ -499,6 +512,25 @@ class OmegaApiApp:
         session_id = (query.get("session_id") or [""])[0]
         try:
             rows = self.service.list_strategies_from_session(
+                session_id=session_id,
+                admin_token=self._admin_token_from_query(query),
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _admin_feature_flags(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        try:
+            rows = self.service.list_feature_flags_from_session(
                 session_id=session_id,
                 admin_token=self._admin_token_from_query(query),
             )

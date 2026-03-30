@@ -633,6 +633,47 @@ class OmegaApiAppTest(unittest.TestCase):
         strat_map = {row["strategy_id"]: row for row in strategies_after["data"]}
         self.assertFalse(strat_map[strategy_id]["enabled"])
 
+    def test_admin_feature_flag_management_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x0000000000000000000000000000000000000019"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "9" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        status, set_flag = self._post(
+            "/admin/feature-flags/set",
+            {
+                "session_id": admin_session,
+                "key": "ops.test.flag",
+                "enabled": True,
+                "scope": "global",
+                "description": "integration test flag",
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(set_flag["ok"])
+        self.assertEqual("ops.test.flag", set_flag["data"]["key"])
+        self.assertTrue(set_flag["data"]["enabled"])
+
+        status, flags, _ = self._get("/admin/feature-flags?session_id={}".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertTrue(flags["ok"])
+        flag_map = {row["key"]: row for row in flags["data"]}
+        self.assertIn("ops.test.flag", flag_map)
+        self.assertTrue(flag_map["ops.test.flag"]["enabled"])
+
     def test_admin_observability_summary_flow(self):
         status, admin = self._post(
             "/wallet/connect",

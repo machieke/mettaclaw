@@ -77,6 +77,7 @@
   - per-adapter isolation mode
 - Added admin subscription plan management endpoints (upsert/list) without redeploy (`apps/api/server.py`, `subscriptions.py`).
 - Added explicit admin list/toggle APIs for venues and strategies (`apps/api/server.py`, `service.py`).
+- Added generic admin feature-flag set/list APIs for runtime config control.
 
 ### Phase 10 — Hardening and Release Prep
 - Added end-to-end and phase-focused tests (`tests/test_omegaclaw_aaas.py`).
