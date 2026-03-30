@@ -62,6 +62,10 @@ class OmegaApiApp:
             return self._admin_strategies(query)
         if method == "GET" and path == "/admin/feature-flags":
             return self._admin_feature_flags(query)
+        if method == "GET" and path == "/admin/audit/recent":
+            return self._admin_audit_recent(query)
+        if method == "GET" and path == "/admin/audit/trace":
+            return self._admin_audit_trace(query)
         if method == "GET" and path == "/admin/observability/summary":
             return self._admin_observability_summary(query)
         if method == "GET" and path == "/admin/security/posture":
@@ -532,6 +536,50 @@ class OmegaApiApp:
         try:
             rows = self.service.list_feature_flags_from_session(
                 session_id=session_id,
+                admin_token=self._admin_token_from_query(query),
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _admin_audit_recent(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        limit_raw = (query.get("limit") or ["100"])[0]
+        event_type = (query.get("event_type") or [""])[0]
+        try:
+            rows = self.service.list_audit_events_from_session(
+                session_id=session_id,
+                limit=int(limit_raw),
+                event_type=event_type,
+                admin_token=self._admin_token_from_query(query),
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _admin_audit_trace(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        trace_id = (query.get("trace_id") or [""])[0]
+        try:
+            rows = self.service.trace_events_from_session(
+                session_id=session_id,
+                trace_id=trace_id,
                 admin_token=self._admin_token_from_query(query),
             )
             return self._json(HTTPStatus.OK, {"ok": True, "data": rows})

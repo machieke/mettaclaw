@@ -674,6 +674,42 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertIn("ops.test.flag", flag_map)
         self.assertTrue(flag_map["ops.test.flag"]["enabled"])
 
+    def test_admin_audit_inspection_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x000000000000000000000000000000000000001a"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "a" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        trace_id = "audit-trace-test-1"
+        self.app.service.connect_wallet("0x000000000000000000000000000000000000001b", trace_id=trace_id)
+
+        status, recent, _ = self._get("/admin/audit/recent?session_id={}&limit=10".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertTrue(recent["ok"])
+        self.assertGreaterEqual(len(recent["data"]), 1)
+
+        status, by_trace, _ = self._get(
+            "/admin/audit/trace?session_id={}&trace_id={}".format(admin_session, trace_id)
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(by_trace["ok"])
+        self.assertGreaterEqual(len(by_trace["data"]), 1)
+        trace_ids = {row["trace_id"] for row in by_trace["data"]}
+        self.assertEqual({trace_id}, trace_ids)
+
     def test_admin_observability_summary_flow(self):
         status, admin = self._post(
             "/wallet/connect",

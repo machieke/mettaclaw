@@ -68,6 +68,7 @@
 - Added event coverage across auth, subscription, market data, signals, risk, execution, and admin flows.
 - Added admin observability summary endpoint for operational health metrics (`apps/api/server.py`, `service.py`).
 - Added trace replay tooling to reconstruct signal->intent->attempt lineage from DB + audit (`scripts/replay_trace_lineage.py`).
+- Added admin audit inspection APIs (recent and by-trace views) for operations/debug workflows.
 
 ### Phase 9 — Admin and Config
 - Added admin roles, feature flags, venue/strategy toggles, and global execution kill switch (`admin.py`).

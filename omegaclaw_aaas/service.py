@@ -629,6 +629,59 @@ class OmegaClawService:
             for row in rows
         ]
 
+    def list_audit_events_from_session(
+        self,
+        session_id: str,
+        limit: int = 100,
+        event_type: str = "",
+        admin_token: Optional[str] = None,
+    ):
+        user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
+        ev = str(event_type or "").strip()
+        if ev:
+            rows = self.db.query_all(
+                """
+                SELECT *
+                FROM audit_events
+                WHERE event_type = ?
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (ev, int(limit)),
+            )
+        else:
+            rows = self.db.query_all(
+                """
+                SELECT *
+                FROM audit_events
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (int(limit),),
+            )
+        return [
+            {
+                "event_id": row["event_id"],
+                "event_type": row["event_type"],
+                "actor_user_id": row["actor_user_id"],
+                "trace_id": row["trace_id"],
+                "payload": json.loads(row["payload_json"]),
+                "created_at": int(row["created_at"]),
+            }
+            for row in rows
+        ]
+
+    def trace_events_from_session(
+        self,
+        session_id: str,
+        trace_id: str,
+        admin_token: Optional[str] = None,
+    ):
+        user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
+        return self.audit.by_trace(trace_id)
+
     def observability_summary_from_session(
         self,
         session_id: str,
