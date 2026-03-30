@@ -56,6 +56,10 @@ class OmegaApiApp:
             return self._admin_risk_presets(query)
         if method == "GET" and path == "/admin/subscription-plans":
             return self._admin_subscription_plans(query)
+        if method == "GET" and path == "/admin/venues":
+            return self._admin_venues(query)
+        if method == "GET" and path == "/admin/strategies":
+            return self._admin_strategies(query)
         if method == "GET" and path == "/admin/observability/summary":
             return self._admin_observability_summary(query)
         if method == "GET" and path == "/admin/security/posture":
@@ -92,6 +96,8 @@ class OmegaApiApp:
             "/admin/modes/signals-only": self._admin_mode_signals_only,
             "/admin/modes/queue-pause": self._admin_mode_queue_pause,
             "/admin/modes/adapter-isolation": self._admin_mode_adapter_isolation,
+            "/admin/venues/toggle": self._admin_venue_toggle,
+            "/admin/strategies/toggle": self._admin_strategy_toggle,
             "/admin/subscription-plans/upsert": self._admin_subscription_plan_upsert,
             "/admin/maintenance/cleanup": self._admin_maintenance_cleanup,
             "/admin/risk-presets/upsert": self._admin_risk_preset_upsert,
@@ -299,6 +305,22 @@ class OmegaApiApp:
             admin_token=self._admin_token_from_payload(payload),
         )
 
+    def _admin_venue_toggle(self, payload: Dict[str, Any]):
+        return self.service.disable_venue(
+            session_id=str(payload.get("session_id", "")).strip(),
+            venue_key=str(payload.get("venue_key", "")).strip().lower(),
+            enabled=bool(payload.get("enabled", True)),
+            admin_token=self._admin_token_from_payload(payload),
+        )
+
+    def _admin_strategy_toggle(self, payload: Dict[str, Any]):
+        return self.service.disable_strategy(
+            session_id=str(payload.get("session_id", "")).strip(),
+            strategy_id=str(payload.get("strategy_id", "")).strip(),
+            enabled=bool(payload.get("enabled", True)),
+            admin_token=self._admin_token_from_payload(payload),
+        )
+
     def _admin_subscription_plan_upsert(self, payload: Dict[str, Any]):
         return self.service.upsert_subscription_plan_from_session(
             session_id=str(payload.get("session_id", "")).strip(),
@@ -434,6 +456,44 @@ class OmegaApiApp:
         session_id = (query.get("session_id") or [""])[0]
         try:
             rows = self.service.list_subscription_plans_from_session(
+                session_id=session_id,
+                admin_token=self._admin_token_from_query(query),
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _admin_venues(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        try:
+            rows = self.service.list_venues_from_session(
+                session_id=session_id,
+                admin_token=self._admin_token_from_query(query),
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _admin_strategies(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        try:
+            rows = self.service.list_strategies_from_session(
                 session_id=session_id,
                 admin_token=self._admin_token_from_query(query),
             )

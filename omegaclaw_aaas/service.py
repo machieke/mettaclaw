@@ -537,6 +537,52 @@ class OmegaClawService:
         self._require_admin_guard(user["user_id"], admin_token=admin_token)
         return self.subscriptions.list_plans()
 
+    def list_venues_from_session(self, session_id: str, admin_token: Optional[str] = None):
+        user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
+        return self.admin.venue_matrix()
+
+    def list_strategies_from_session(self, session_id: str, admin_token: Optional[str] = None):
+        user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
+        strategies = self.db.query_all(
+            """
+            SELECT strategy_id, name, is_enabled, created_at, updated_at
+            FROM strategies
+            ORDER BY strategy_id ASC
+            """
+        )
+        out = []
+        for row in strategies:
+            versions = self.db.query_all(
+                """
+                SELECT version, is_active, config_json, created_at
+                FROM strategy_versions
+                WHERE strategy_id = ?
+                ORDER BY created_at DESC
+                """,
+                (row["strategy_id"],),
+            )
+            out.append(
+                {
+                    "strategy_id": row["strategy_id"],
+                    "name": row["name"],
+                    "enabled": bool(row["is_enabled"]),
+                    "created_at": int(row["created_at"]),
+                    "updated_at": int(row["updated_at"]),
+                    "versions": [
+                        {
+                            "version": item["version"],
+                            "is_active": bool(item["is_active"]),
+                            "config": json.loads(item["config_json"]),
+                            "created_at": int(item["created_at"]),
+                        }
+                        for item in versions
+                    ],
+                }
+            )
+        return out
+
     def observability_summary_from_session(
         self,
         session_id: str,

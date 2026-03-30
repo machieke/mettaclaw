@@ -563,6 +563,71 @@ class OmegaApiAppTest(unittest.TestCase):
         plan_ids = {item["plan_id"] for item in plans["data"]}
         self.assertIn("pro-weekly", plan_ids)
 
+    def test_admin_venue_and_strategy_toggle_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x0000000000000000000000000000000000000018"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "8" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        status, venues, _ = self._get("/admin/venues?session_id={}".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertTrue(venues["ok"])
+        venue_map = {row["venue_key"]: row for row in venues["data"]}
+        self.assertIn("mock_perp", venue_map)
+        self.assertTrue(venue_map["mock_perp"]["enabled"])
+
+        status, toggled_venue = self._post(
+            "/admin/venues/toggle",
+            {
+                "session_id": admin_session,
+                "venue_key": "mock_perp",
+                "enabled": False,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(toggled_venue["ok"])
+        self.assertFalse(toggled_venue["data"]["enabled"])
+
+        status, venues_after, _ = self._get("/admin/venues?session_id={}".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertFalse({row["venue_key"]: row for row in venues_after["data"]}["mock_perp"]["enabled"])
+
+        status, strategies, _ = self._get("/admin/strategies?session_id={}".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertTrue(strategies["ok"])
+        self.assertGreaterEqual(len(strategies["data"]), 1)
+        strategy_id = strategies["data"][0]["strategy_id"]
+
+        status, toggled_strategy = self._post(
+            "/admin/strategies/toggle",
+            {
+                "session_id": admin_session,
+                "strategy_id": strategy_id,
+                "enabled": False,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(toggled_strategy["ok"])
+        self.assertFalse(toggled_strategy["data"]["enabled"])
+
+        status, strategies_after, _ = self._get("/admin/strategies?session_id={}".format(admin_session))
+        self.assertEqual(200, status)
+        strat_map = {row["strategy_id"]: row for row in strategies_after["data"]}
+        self.assertFalse(strat_map[strategy_id]["enabled"])
+
     def test_admin_observability_summary_flow(self):
         status, admin = self._post(
             "/wallet/connect",
