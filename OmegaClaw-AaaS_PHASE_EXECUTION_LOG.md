@@ -38,6 +38,7 @@
 - Added venue adapter interface (`adapters/base.py`).
 - Added adapter registry (`adapters/__init__.py`).
 - Added mock adapter and capability matrix (`adapters/mock.py`).
+- Added first real adapter bridge to existing EVM intent flow (`adapters/evm_perp.py`).
 
 ### Phase 5 — Assisted Execution
 - Added execution intent and attempt lifecycle (`execution.py`).

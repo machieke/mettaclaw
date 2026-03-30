@@ -18,3 +18,9 @@ class AdapterRegistry:
             venue_key: adapter.capability_matrix()
             for venue_key, adapter in self._adapters.items()
         }
+
+
+__all__ = [
+    "AdapterRegistry",
+    "VenueAdapter",
+]

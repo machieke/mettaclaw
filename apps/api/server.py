@@ -61,6 +61,7 @@ class OmegaApiApp:
             "/execution/execute": self._execution_execute,
             "/admin/grant": self._admin_grant,
             "/admin/execution-toggle": self._admin_execution_toggle,
+            "/admin/register-evm-adapter": self._admin_register_evm_adapter,
         }
         handler = route_map.get(path)
         if not handler:
@@ -169,6 +170,15 @@ class OmegaApiApp:
         return self.service.set_execution_enabled(
             session_id=str(payload.get("session_id", "")).strip(),
             enabled=bool(payload.get("enabled", False)),
+        )
+
+    def _admin_register_evm_adapter(self, payload: Dict[str, Any]):
+        return self.service.register_evm_adapter_from_session(
+            session_id=str(payload.get("session_id", "")).strip(),
+            protocol=str(payload.get("protocol", "gmx")).strip().lower(),
+            collateral_symbol=str(payload.get("collateral_symbol", "USDC")).strip().upper(),
+            default_slippage_bps=int(payload.get("default_slippage_bps", 50)),
+            enabled=bool(payload.get("enabled", True)),
         )
 
     def _serve_index(self):

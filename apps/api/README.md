@@ -20,3 +20,4 @@ Available endpoints:
 - GET /execution/history?session_id=...
 - POST /admin/grant
 - POST /admin/execution-toggle
+- POST /admin/register-evm-adapter

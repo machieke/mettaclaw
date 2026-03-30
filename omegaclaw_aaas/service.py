@@ -1,8 +1,10 @@
+import os
 import time
 import uuid
 from typing import Callable, Dict, Optional
 
 from .adapters import AdapterRegistry
+from .adapters.evm_perp import EvmPerpAdapter
 from .adapters.mock import MockVenueAdapter
 from .admin import AdminService
 from .audit import AuditLog
@@ -53,8 +55,50 @@ class OmegaClawService:
         self.adapters.register(mock)
         self.execution.upsert_venue("mock_perp", "Mock Perp Venue", mock.capability_matrix(), enabled=True)
 
+        if os.getenv("OMEGACLAW_ENABLE_EVM_ADAPTER", "0").strip() == "1":
+            protocol = os.getenv("OMEGACLAW_EVM_PROTOCOL", "gmx").strip().lower() or "gmx"
+            collateral_symbol = os.getenv("OMEGACLAW_EVM_COLLATERAL_SYMBOL", "USDC").strip().upper() or "USDC"
+            slippage_bps_raw = os.getenv("OMEGACLAW_EVM_MAX_SLIPPAGE_BPS", "50").strip()
+            try:
+                slippage_bps = int(slippage_bps_raw)
+            except Exception:
+                slippage_bps = 50
+            self.register_evm_perp_adapter(
+                protocol=protocol,
+                collateral_symbol=collateral_symbol,
+                default_slippage_bps=slippage_bps,
+                enabled=True,
+            )
+
     def close(self):
         self.db.close()
+
+    def register_evm_perp_adapter(
+        self,
+        protocol: str = "gmx",
+        collateral_symbol: str = "USDC",
+        default_slippage_bps: int = 50,
+        enabled: bool = True,
+    ):
+        adapter = EvmPerpAdapter(
+            protocol=protocol,
+            collateral_symbol=collateral_symbol,
+            default_slippage_bps=int(default_slippage_bps),
+        )
+        self.adapters.register(adapter)
+        venue_name = "EVM Perp ({})".format(adapter.protocol)
+        self.execution.upsert_venue(
+            adapter.venue_key,
+            venue_name,
+            adapter.capability_matrix(),
+            enabled=enabled,
+        )
+        return {
+            "venue_key": adapter.venue_key,
+            "protocol": adapter.protocol,
+            "collateral_symbol": adapter.collateral_symbol,
+            "enabled": bool(enabled),
+        }
 
     def connect_wallet(self, wallet_address: str, trace_id: str = ""):
         challenge = self.auth.issue_wallet_challenge(wallet_address, trace_id=trace_id)
@@ -183,6 +227,23 @@ class OmegaClawService:
         user = self.auth.user_from_session(session_id)
         self.admin.set_execution_enabled(enabled, actor_user_id=user["user_id"])
         return {"execution_enabled": self.admin.execution_enabled()}
+
+    def register_evm_adapter_from_session(
+        self,
+        session_id: str,
+        protocol: str = "gmx",
+        collateral_symbol: str = "USDC",
+        default_slippage_bps: int = 50,
+        enabled: bool = True,
+    ):
+        user = self.auth.user_from_session(session_id)
+        self.admin.require_admin(user["user_id"])
+        return self.register_evm_perp_adapter(
+            protocol=protocol,
+            collateral_symbol=collateral_symbol,
+            default_slippage_bps=int(default_slippage_bps),
+            enabled=enabled,
+        )
 
     def disable_venue(self, session_id: str, venue_key: str, enabled: bool):
         user = self.auth.user_from_session(session_id)
