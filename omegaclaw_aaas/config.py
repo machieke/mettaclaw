@@ -10,6 +10,10 @@ class AppConfig:
     default_subscription_days: int
     entitlement_grace_seconds: int
     execution_intent_ttl_seconds: int
+    execution_intent_rate_limit_count: int = 20
+    execution_intent_rate_limit_window_seconds: int = 60
+    execution_enqueue_rate_limit_count: int = 30
+    execution_enqueue_rate_limit_window_seconds: int = 60
 
     @classmethod
     def from_env(cls):
@@ -27,4 +31,14 @@ class AppConfig:
             default_subscription_days=_as_int("OMEGACLAW_DEFAULT_SUBSCRIPTION_DAYS", 30),
             entitlement_grace_seconds=_as_int("OMEGACLAW_ENTITLEMENT_GRACE_SECONDS", 86400),
             execution_intent_ttl_seconds=_as_int("OMEGACLAW_EXECUTION_INTENT_TTL_SECONDS", 120),
+            execution_intent_rate_limit_count=_as_int("OMEGACLAW_EXECUTION_INTENT_RATE_LIMIT_COUNT", 20),
+            execution_intent_rate_limit_window_seconds=_as_int(
+                "OMEGACLAW_EXECUTION_INTENT_RATE_LIMIT_WINDOW_SECONDS",
+                60,
+            ),
+            execution_enqueue_rate_limit_count=_as_int("OMEGACLAW_EXECUTION_ENQUEUE_RATE_LIMIT_COUNT", 30),
+            execution_enqueue_rate_limit_window_seconds=_as_int(
+                "OMEGACLAW_EXECUTION_ENQUEUE_RATE_LIMIT_WINDOW_SECONDS",
+                60,
+            ),
         )

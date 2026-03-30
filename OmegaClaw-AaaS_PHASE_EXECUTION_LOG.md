@@ -78,4 +78,6 @@
 - Added subscription event replay test (`tests/test_subscription_event_replay.py`).
 - Added request idempotency store + conflict detection for execution intent creation and queue enqueue (`omegaclaw_aaas/idempotency.py`, migration `0005_idempotency_keys`).
 - Added idempotency API/worker coverage (`tests/test_idempotency.py`, `tests/test_omegaclaw_api_app.py`).
+- Added DB-backed rate limiting/abuse controls for execution intent creation and queue enqueue (`omegaclaw_aaas/rate_limit.py`, migration `0006_rate_limit_counters`).
+- Added rate limit tests across service, worker, and API (`tests/test_rate_limit.py`, `tests/test_omegaclaw_api_app.py`).
 - Added architecture notes and runbooks under `docs/architecture` and `docs/runbooks`.

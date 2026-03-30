@@ -40,6 +40,13 @@ class ExecutionQueueWorker:
         attempts_limit = max(1, int(max_attempts))
 
         def _create_job():
+            self.service.rate_limiter.check_or_raise(
+                scope="execution.job.enqueue",
+                actor_id=session_id_norm,
+                limit=self.service.config.execution_enqueue_rate_limit_count,
+                window_seconds=self.service.config.execution_enqueue_rate_limit_window_seconds,
+                now_ts=now,
+            )
             job_id = uuid.uuid4().hex
             self.service.db.execute(
                 """

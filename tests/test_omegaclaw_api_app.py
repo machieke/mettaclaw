@@ -8,6 +8,8 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from apps.api.server import OmegaApiApp
+from omegaclaw_aaas.config import AppConfig
+from omegaclaw_aaas.service import OmegaClawService
 
 
 class OmegaApiAppTest(unittest.TestCase):
@@ -318,6 +320,88 @@ class OmegaApiAppTest(unittest.TestCase):
         status, enqueue_conflict_out = self._post("/execution/enqueue", enqueue_conflict)
         self.assertEqual(409, status)
         self.assertEqual("idempotency_conflict", enqueue_conflict_out["error"])
+
+    def test_execution_intent_rate_limit_returns_429(self):
+        self.app.close()
+        service = OmegaClawService(
+            AppConfig(
+                database_path=":memory:",
+                session_ttl_seconds=3600,
+                challenge_ttl_seconds=300,
+                default_subscription_days=30,
+                entitlement_grace_seconds=3600,
+                execution_intent_ttl_seconds=120,
+                execution_intent_rate_limit_count=1,
+                execution_intent_rate_limit_window_seconds=60,
+                execution_enqueue_rate_limit_count=50,
+                execution_enqueue_rate_limit_window_seconds=60,
+            )
+        )
+        self.app = OmegaApiApp(service=service)
+
+        status, wallet = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x00000000000000000000000000000000000000df"},
+        )
+        self.assertEqual(200, status)
+        session_id = wallet["data"]["session"]["session_id"]
+        wallet_address = wallet["data"]["session"]["wallet_address"]
+
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": wallet_address,
+                "plan_id": "pro-monthly",
+                "tx_hash": "0x" + "7" * 64,
+                "event_type": "purchase",
+            },
+        )
+
+        self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 100, "timestamp": 8100},
+        )
+        status, signal1 = self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 102, "timestamp": 8101},
+        )
+        self.assertEqual(200, status)
+
+        self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 103, "timestamp": 8200},
+        )
+        status, signal2 = self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 105, "timestamp": 8201},
+        )
+        self.assertEqual(200, status)
+
+        status, first = self._post(
+            "/execution/intents",
+            {
+                "session_id": session_id,
+                "signal_id": signal1["data"]["signal_id"],
+                "venue_key": "mock_perp",
+                "notional_wei": "1000000000000000000",
+                "leverage_x": 2,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(first["ok"])
+
+        status, second = self._post(
+            "/execution/intents",
+            {
+                "session_id": session_id,
+                "signal_id": signal2["data"]["signal_id"],
+                "venue_key": "mock_perp",
+                "notional_wei": "1000000000000000000",
+                "leverage_x": 2,
+            },
+        )
+        self.assertEqual(429, status)
+        self.assertEqual("rate_limited", second["error"])
 
     def test_risk_preset_api_flow(self):
         status, admin = self._post(

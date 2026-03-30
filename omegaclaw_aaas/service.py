@@ -14,6 +14,7 @@ from .db import Database
 from .execution import ExecutionService
 from .idempotency import IdempotencyStore
 from .market_data import MarketDataService
+from .rate_limit import RateLimiter
 from .responses import error, ok
 from .risk import RiskEngine
 from .signals import SignalService
@@ -37,6 +38,7 @@ class OmegaClawService:
         self.risk = RiskEngine(self.db, self.audit)
         self.admin = AdminService(self.db, self.audit)
         self.idempotency = IdempotencyStore(self.db)
+        self.rate_limiter = RateLimiter(self.db)
         self.execution = ExecutionService(
             self.db,
             self.config,
@@ -193,12 +195,14 @@ class OmegaClawService:
             "side": str(side).strip().lower() if side is not None else "",
         }
 
-        return self.idempotency.execute(
-            operation="execution.intent.create",
-            owner_id=user["user_id"],
-            idempotency_key=idempotency_key,
-            request_payload=payload,
-            producer=lambda: self.execution.create_intent(
+        def _create_intent():
+            self.rate_limiter.check_or_raise(
+                scope="execution.intent.create",
+                actor_id=user["user_id"],
+                limit=self.config.execution_intent_rate_limit_count,
+                window_seconds=self.config.execution_intent_rate_limit_window_seconds,
+            )
+            return self.execution.create_intent(
                 user_id=user["user_id"],
                 signal_id=payload["signal_id"],
                 venue_key=payload["venue_key"],
@@ -206,7 +210,14 @@ class OmegaClawService:
                 leverage_x=payload["leverage_x"],
                 side=payload["side"] or None,
                 trace_id=trace_id,
-            ),
+            )
+
+        return self.idempotency.execute(
+            operation="execution.intent.create",
+            owner_id=user["user_id"],
+            idempotency_key=idempotency_key,
+            request_payload=payload,
+            producer=_create_intent,
         )
 
     def execute_intent(self, session_id: str, intent_id: str, approved: bool = True, trace_id: str = ""):

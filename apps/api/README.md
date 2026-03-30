@@ -36,3 +36,9 @@ Available endpoints:
 - POST /automation/policies/upsert
 - GET /automation/policies?limit=...
 - POST /automation/run-auto-enqueue
+
+Execution hardening options (env):
+- OMEGACLAW_EXECUTION_INTENT_RATE_LIMIT_COUNT (default 20)
+- OMEGACLAW_EXECUTION_INTENT_RATE_LIMIT_WINDOW_SECONDS (default 60)
+- OMEGACLAW_EXECUTION_ENQUEUE_RATE_LIMIT_COUNT (default 30)
+- OMEGACLAW_EXECUTION_ENQUEUE_RATE_LIMIT_WINDOW_SECONDS (default 60)

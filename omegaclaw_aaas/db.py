@@ -345,6 +345,22 @@ MIGRATIONS = (
             ON idempotency_keys(updated_at, operation);
         """,
     ),
+    (
+        "0006_rate_limit_counters",
+        """
+        CREATE TABLE IF NOT EXISTS rate_limit_counters (
+            scope TEXT NOT NULL,
+            actor_id TEXT NOT NULL,
+            window_start INTEGER NOT NULL,
+            count INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (scope, actor_id, window_start)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_rate_limit_counters_updated
+            ON rate_limit_counters(updated_at, scope);
+        """,
+    ),
 )
 
 
