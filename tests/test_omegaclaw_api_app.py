@@ -114,6 +114,13 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertTrue(feed["ok"])
         self.assertGreaterEqual(len(feed["data"]["signals"]), 1)
 
+        status, detail, _ = self._get(
+            "/signals/detail?session_id={}&signal_id={}".format(session_id, signal_id)
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(detail["ok"])
+        self.assertEqual(signal_id, detail["data"]["signal"]["signal_id"])
+
         status, synced = self._post(
             "/positions/sync",
             {

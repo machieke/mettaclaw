@@ -177,6 +177,65 @@ class SignalService:
             "signals": allowed,
         }
 
+    def signal_for_user(self, user_id: str, signal_id: str, now_ts: Optional[int] = None):
+        current_ts = int(time.time()) if now_ts is None else int(now_ts)
+        entitlement = self.subscriptions.entitlement_for_user(user_id)
+        if not entitlement or entitlement["status"] not in ("active", "grace"):
+            raise DomainError("entitlement_required", "an active subscription is required", 403)
+
+        sig = self.get_signal(signal_id)
+        if not sig:
+            raise DomainError("signal_not_found", "signal not found", 404)
+
+        user_tier = normalize_tier(entitlement["tier"])
+        delay = signal_delay_for_tier(user_tier)
+        visible_cutoff = current_ts - delay
+
+        if int(sig["timestamp"]) > visible_cutoff:
+            raise DomainError(
+                "signal_not_available_yet",
+                "signal is not yet available for your tier latency profile",
+                403,
+                {
+                    "signal_timestamp": int(sig["timestamp"]),
+                    "visible_after": int(sig["timestamp"]) + delay,
+                    "delay_seconds": delay,
+                },
+            )
+
+        if not tier_at_least(user_tier, sig["subscription_tier_visibility"]):
+            raise DomainError(
+                "signal_locked",
+                "signal tier visibility exceeds user entitlement",
+                403,
+                {
+                    "signal_tier": sig["subscription_tier_visibility"],
+                    "user_tier": user_tier,
+                },
+            )
+
+        latency_ms = max(0, (current_ts - int(sig["timestamp"])) * 1000)
+        self.db.execute(
+            "INSERT INTO signal_deliveries(delivery_id,signal_id,user_id,delivered_at,delivery_latency_ms) VALUES(?,?,?,?,?)",
+            (uuid.uuid4().hex, sig["signal_id"], user_id, current_ts, latency_ms),
+        )
+        self.audit.write(
+            "signal.detail_requested",
+            user_id,
+            "",
+            {
+                "user_id": user_id,
+                "signal_id": sig["signal_id"],
+                "entitlement_tier": user_tier,
+                "delay_seconds": delay,
+            },
+        )
+        return {
+            "tier": user_tier,
+            "delay_seconds": delay,
+            "signal": sig,
+        }
+
     @staticmethod
     def _row_to_signal(row):
         return {

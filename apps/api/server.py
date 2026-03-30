@@ -40,6 +40,8 @@ class OmegaApiApp:
             return self._json(HTTPStatus.OK, {"ok": True, "data": self.service.status()})
         if method == "GET" and path == "/signals/feed":
             return self._signals_feed(query)
+        if method == "GET" and path == "/signals/detail":
+            return self._signal_detail(query)
         if method == "GET" and path == "/positions":
             return self._positions(query)
         if method == "GET" and path == "/account/state":
@@ -166,6 +168,29 @@ class OmegaApiApp:
         try:
             feed = self.service.signal_feed(session_id=session_id, now_ts=now_ts, limit=limit)
             return self._json(HTTPStatus.OK, {"ok": True, "data": feed})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _signal_detail(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        signal_id = (query.get("signal_id") or [""])[0]
+        now_ts_raw = (query.get("now_ts") or [""])[0]
+        now_ts = int(now_ts_raw) if str(now_ts_raw).strip() else None
+        try:
+            out = self.service.signal_detail(
+                session_id=session_id,
+                signal_id=signal_id,
+                now_ts=now_ts,
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": out})
         except DomainError as exc:
             return self._json(
                 int(exc.status_code),

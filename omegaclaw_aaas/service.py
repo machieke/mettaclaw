@@ -188,6 +188,10 @@ class OmegaClawService:
         user = self.auth.user_from_session(session_id)
         return self.signals.feed_for_user(user["user_id"], now_ts=now_ts, limit=limit)
 
+    def signal_detail(self, session_id: str, signal_id: str, now_ts: Optional[int] = None):
+        user = self.auth.user_from_session(session_id)
+        return self.signals.signal_for_user(user["user_id"], signal_id=signal_id, now_ts=now_ts)
+
     def create_execution_intent(
         self,
         session_id: str,

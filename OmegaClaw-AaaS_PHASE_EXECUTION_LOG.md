@@ -31,6 +31,7 @@
 - Implemented normalized market data ingestion (`market_data.py`).
 - Implemented baseline strategy engine with versioning (`strategy.py`).
 - Implemented signal persistence and query/feed APIs (`signals.py`).
+- Added user-scoped signal detail API with entitlement/latency/tier enforcement.
 - Added runnable signal worker for automated cycle execution (`apps/worker/signal_worker.py`).
 
 ### Phase 3 — Tiered Gating
