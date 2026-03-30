@@ -777,6 +777,34 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertIsNone(db.query_one("SELECT 1 FROM execution_dead_letters WHERE dead_id = ?", ("dead-old",)))
         self.assertIsNotNone(db.query_one("SELECT 1 FROM execution_dead_letters WHERE dead_id = ?", ("dead-new",)))
 
+    def test_admin_security_posture_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x0000000000000000000000000000000000000016"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "6" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        status, posture, _ = self._get("/admin/security/posture?session_id={}".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertTrue(posture["ok"])
+        data = posture["data"]
+        self.assertIn("admin_shared_secret_required", data)
+        self.assertIn("execution_intent_rate_limit", data)
+        self.assertIn("execution_enqueue_rate_limit", data)
+        self.assertTrue(data["idempotency_enabled"])
+
     def test_operating_modes_api_flow(self):
         status, admin = self._post(
             "/wallet/connect",

@@ -58,6 +58,8 @@ class OmegaApiApp:
             return self._admin_subscription_plans(query)
         if method == "GET" and path == "/admin/observability/summary":
             return self._admin_observability_summary(query)
+        if method == "GET" and path == "/admin/security/posture":
+            return self._admin_security_posture(query)
         if method == "GET" and path == "/admin/modes":
             return self._admin_modes(query)
         if method == "GET" and path == "/risk/preset":
@@ -455,6 +457,25 @@ class OmegaApiApp:
             out = self.service.observability_summary_from_session(
                 session_id=session_id,
                 now_ts=now_ts,
+                admin_token=self._admin_token_from_query(query),
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": out})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _admin_security_posture(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        try:
+            out = self.service.security_posture_from_session(
+                session_id=session_id,
                 admin_token=self._admin_token_from_query(query),
             )
             return self._json(HTTPStatus.OK, {"ok": True, "data": out})

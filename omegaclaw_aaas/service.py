@@ -634,6 +634,23 @@ class OmegaClawService:
         )
         return result
 
+    def security_posture_from_session(self, session_id: str, admin_token: Optional[str] = None):
+        user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
+        return {
+            "admin_shared_secret_required": bool(str(self.config.admin_shared_secret or "").strip()),
+            "execution_intent_rate_limit": {
+                "count": int(self.config.execution_intent_rate_limit_count),
+                "window_seconds": int(self.config.execution_intent_rate_limit_window_seconds),
+            },
+            "execution_enqueue_rate_limit": {
+                "count": int(self.config.execution_enqueue_rate_limit_count),
+                "window_seconds": int(self.config.execution_enqueue_rate_limit_window_seconds),
+            },
+            "idempotency_enabled": True,
+            "maintenance_cleanup_enabled": True,
+        }
+
     def set_execution_enabled(self, session_id: str, enabled: bool, admin_token: Optional[str] = None):
         user = self.auth.user_from_session(session_id)
         self._require_admin_guard(user["user_id"], admin_token=admin_token)
