@@ -245,6 +245,39 @@ class OmegaClawService:
             enabled=enabled,
         )
 
+    def upsert_risk_preset_from_session(
+        self,
+        session_id: str,
+        preset_id: str,
+        name: str,
+        tier: str,
+        policy: Dict,
+        enabled: bool = True,
+    ):
+        user = self.auth.user_from_session(session_id)
+        self.admin.require_admin(user["user_id"])
+        return self.risk.upsert_preset(
+            preset_id=preset_id,
+            name=name,
+            tier=tier,
+            policy=policy,
+            enabled=enabled,
+        )
+
+    def assign_risk_preset_from_session(self, session_id: str, target_user_id: str, preset_id: str):
+        user = self.auth.user_from_session(session_id)
+        self.admin.require_admin(user["user_id"])
+        return self.risk.assign_preset_to_user(
+            user_id=target_user_id,
+            preset_id=preset_id,
+            assigned_by=user["user_id"],
+        )
+
+    def list_risk_presets_from_session(self, session_id: str, enabled_only: bool = False):
+        user = self.auth.user_from_session(session_id)
+        self.admin.require_admin(user["user_id"])
+        return self.risk.list_presets(enabled_only=enabled_only)
+
     def disable_venue(self, session_id: str, venue_key: str, enabled: bool):
         user = self.auth.user_from_session(session_id)
         self.admin.set_venue_enabled(venue_key.lower(), enabled, actor_user_id=user["user_id"])

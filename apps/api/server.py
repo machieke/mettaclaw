@@ -48,6 +48,10 @@ class OmegaApiApp:
             return self._execution_deadletters(query)
         if method == "GET" and path == "/automation/policies":
             return self._automation_policies(query)
+        if method == "GET" and path == "/admin/risk-presets":
+            return self._admin_risk_presets(query)
+        if method == "GET" and path == "/risk/preset":
+            return self._user_risk_preset(query)
 
         if method != "POST":
             return self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not_found"})
@@ -72,6 +76,8 @@ class OmegaApiApp:
             "/admin/grant": self._admin_grant,
             "/admin/execution-toggle": self._admin_execution_toggle,
             "/admin/register-evm-adapter": self._admin_register_evm_adapter,
+            "/admin/risk-presets/upsert": self._admin_risk_preset_upsert,
+            "/admin/risk-presets/assign": self._admin_risk_preset_assign,
             "/worker/execution/process": self._worker_execution_process,
             "/automation/policies/upsert": self._automation_policy_upsert,
             "/automation/run-auto-enqueue": self._automation_run_auto_enqueue,
@@ -247,6 +253,61 @@ class OmegaApiApp:
         limit_raw = (query.get("limit") or ["100"])[0]
         rows = self.execution_worker.list_auto_policies(limit=int(limit_raw))
         return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+
+    def _admin_risk_preset_upsert(self, payload: Dict[str, Any]):
+        return self.service.upsert_risk_preset_from_session(
+            session_id=str(payload.get("session_id", "")).strip(),
+            preset_id=str(payload.get("preset_id", "")).strip(),
+            name=str(payload.get("name", "")).strip(),
+            tier=str(payload.get("tier", "pro")).strip().lower(),
+            policy=payload.get("policy") or {},
+            enabled=bool(payload.get("enabled", True)),
+        )
+
+    def _admin_risk_preset_assign(self, payload: Dict[str, Any]):
+        return self.service.assign_risk_preset_from_session(
+            session_id=str(payload.get("session_id", "")).strip(),
+            target_user_id=str(payload.get("target_user_id", "")).strip(),
+            preset_id=str(payload.get("preset_id", "")).strip(),
+        )
+
+    def _admin_risk_presets(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        enabled_only_raw = (query.get("enabled_only") or ["false"])[0]
+        enabled_only = str(enabled_only_raw).strip().lower() == "true"
+        try:
+            rows = self.service.list_risk_presets_from_session(
+                session_id=session_id,
+                enabled_only=enabled_only,
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _user_risk_preset(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        try:
+            user = self.service.auth.user_from_session(session_id)
+            preset = self.service.risk.active_preset_for_user(user["user_id"])
+            return self._json(HTTPStatus.OK, {"ok": True, "data": preset})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
 
     def _serve_index(self):
         if not self.web_index.exists():

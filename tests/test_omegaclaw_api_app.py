@@ -225,6 +225,73 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertTrue(auto["ok"])
         self.assertGreaterEqual(auto["data"]["queued_jobs"], 1)
 
+    def test_risk_preset_api_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x00000000000000000000000000000000000000ee"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "e" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        status, user = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x00000000000000000000000000000000000000ff"},
+        )
+        self.assertEqual(200, status)
+        user_session = user["data"]["session"]["session_id"]
+        user_wallet = user["data"]["session"]["wallet_address"]
+        user_id = user["data"]["session"]["user_id"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": user_wallet,
+                "plan_id": "pro-monthly",
+                "tx_hash": "0x" + "f" * 64,
+                "event_type": "purchase",
+            },
+        )
+
+        status, preset = self._post(
+            "/admin/risk-presets/upsert",
+            {
+                "session_id": admin_session,
+                "preset_id": "safe-pro-api",
+                "name": "Safe Pro API",
+                "tier": "pro",
+                "policy": {"max_leverage_x": 1},
+                "enabled": True,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(preset["ok"])
+
+        status, assign = self._post(
+            "/admin/risk-presets/assign",
+            {
+                "session_id": admin_session,
+                "target_user_id": user_id,
+                "preset_id": "safe-pro-api",
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(assign["ok"])
+
+        status, active, _ = self._get("/risk/preset?session_id={}".format(user_session))
+        self.assertEqual(200, status)
+        self.assertTrue(active["ok"])
+        self.assertEqual("safe-pro-api", active["data"]["preset_id"])
+
 
 if __name__ == "__main__":
     unittest.main()

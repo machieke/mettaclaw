@@ -192,6 +192,23 @@
         </select>
         <button class="secondary" onclick="registerEvmAdapter()">Register EVM Adapter</button>
 
+        <label for="riskPresetId">Risk Preset ID</label>
+        <input id="riskPresetId" value="safe-pro" />
+        <label for="riskPresetName">Risk Preset Name</label>
+        <input id="riskPresetName" value="Safe Pro Preset" />
+        <label for="riskPresetTier">Risk Preset Tier</label>
+        <select id="riskPresetTier">
+          <option value="basic">basic</option>
+          <option value="pro" selected>pro</option>
+          <option value="premium">premium</option>
+        </select>
+        <label for="riskPresetMaxLev">Risk Preset Max Leverage</label>
+        <input id="riskPresetMaxLev" value="2" />
+        <label for="riskPresetConfFloor">Risk Preset Confidence Floor</label>
+        <input id="riskPresetConfFloor" value="0.70" />
+        <button class="secondary" onclick="upsertRiskPreset()">Upsert Risk Preset</button>
+        <button class="secondary" onclick="assignRiskPreset()">Assign Risk Preset</button>
+
         <label for="autoPolicyId">Auto Policy ID (optional)</label>
         <input id="autoPolicyId" placeholder="leave blank to create" />
         <label for="autoTargetUser">Auto Target User ID</label>
@@ -462,6 +479,49 @@
         return;
       }
       setStatus("adminStatus", `Adapter ready: ${result.data.venue_key} (${result.data.protocol})`);
+    }
+
+    async function upsertRiskPreset() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const policy = {
+        max_leverage_x: Number(byId("riskPresetMaxLev").value),
+        confidence_floor: Number(byId("riskPresetConfFloor").value)
+      };
+      const result = await post("/admin/risk-presets/upsert", {
+        session_id: state.sessionId,
+        preset_id: byId("riskPresetId").value.trim(),
+        name: byId("riskPresetName").value.trim(),
+        tier: byId("riskPresetTier").value,
+        policy,
+        enabled: true
+      });
+      if (!result.ok) {
+        setStatus("adminStatus", `Preset upsert failed: ${result.error}`);
+        return;
+      }
+      setStatus("adminStatus", `Risk preset saved: ${result.data.preset_id}`);
+    }
+
+    async function assignRiskPreset() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const targetUser = byId("autoTargetUser").value.trim();
+      const presetId = byId("riskPresetId").value.trim();
+      const result = await post("/admin/risk-presets/assign", {
+        session_id: state.sessionId,
+        target_user_id: targetUser,
+        preset_id: presetId
+      });
+      if (!result.ok) {
+        setStatus("adminStatus", `Preset assign failed: ${result.error}`);
+        return;
+      }
+      setStatus("adminStatus", `Preset assigned: ${result.data.preset_id} -> ${result.data.user_id}`);
     }
 
     async function upsertAutoPolicy() {

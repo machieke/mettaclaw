@@ -50,12 +50,14 @@
 ### Phase 6 — Risk Engine v1
 - Added centralized deterministic risk policies and evaluator (`risk.py`).
 - Added explainable allow/deny outcomes with policy IDs and machine codes.
+- Added admin-managed risk presets and per-user preset assignment with enforcement in evaluation.
 
 ### Phase 7 — Dashboard/UX
 - Added runnable API server and dashboard page:
   - `apps/api/server.py`
   - `apps/web/index.html`
 - Added wallet connect, subscription, signal generation/feed, and assisted execution controls in the UI.
+- Added admin controls for execution switch, adapter registration, automation policies, and risk preset management.
 
 ### Phase 8 — Auditability and Observability
 - Added append-only audit log with trace lookup (`audit.py`).

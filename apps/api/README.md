@@ -22,6 +22,10 @@ Available endpoints:
 - POST /admin/grant
 - POST /admin/execution-toggle
 - POST /admin/register-evm-adapter
+- POST /admin/risk-presets/upsert
+- POST /admin/risk-presets/assign
+- GET /admin/risk-presets?session_id=...&enabled_only=true|false
+- GET /risk/preset?session_id=...
 - POST /worker/execution/process
 - GET /worker/execution/jobs?limit=...
 - GET /worker/execution/deadletters?limit=...

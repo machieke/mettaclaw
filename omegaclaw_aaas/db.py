@@ -297,6 +297,36 @@ MIGRATIONS = (
             ON auto_execution_policies(user_id, enabled);
         """,
     ),
+    (
+        "0004_risk_presets",
+        """
+        CREATE TABLE IF NOT EXISTS risk_presets (
+            preset_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            tier TEXT NOT NULL,
+            policy_json TEXT NOT NULL,
+            enabled INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS user_risk_assignments (
+            assignment_id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            preset_id TEXT NOT NULL,
+            assigned_by TEXT NOT NULL,
+            active INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            FOREIGN KEY (preset_id) REFERENCES risk_presets(preset_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_risk_presets_enabled
+            ON risk_presets(enabled, tier, updated_at);
+        CREATE INDEX IF NOT EXISTS idx_user_risk_assignments_user
+            ON user_risk_assignments(user_id, active, updated_at);
+        """,
+    ),
 )
 
 
