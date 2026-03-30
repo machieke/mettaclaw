@@ -38,6 +38,8 @@ class OmegaApiApp:
             return self._json(HTTPStatus.OK, {"ok": True, "status": "healthy"})
         if method == "GET" and path == "/status":
             return self._json(HTTPStatus.OK, {"ok": True, "data": self.service.status()})
+        if method == "GET" and path == "/subscription/status":
+            return self._subscription_status(query)
         if method == "GET" and path == "/signals/feed":
             return self._signals_feed(query)
         if method == "GET" and path == "/signals/detail":
@@ -150,6 +152,22 @@ class OmegaApiApp:
             event_type=str(payload.get("event_type", "purchase")).strip().lower(),
             timestamp=payload.get("timestamp"),
         )
+
+    def _subscription_status(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        try:
+            out = self.service.subscription_status(session_id=session_id)
+            return self._json(HTTPStatus.OK, {"ok": True, "data": out})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
 
     def _signal_ingest(self, payload: Dict[str, Any]):
         return self.service.ingest_and_generate_signal(

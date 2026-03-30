@@ -24,6 +24,7 @@
 - Added canonical domain types (`types.py`).
 - Implemented wallet challenge/signature session flow (`auth.py`).
 - Implemented subscription plans/events/entitlement sync (`subscriptions.py`).
+- Added user subscription status API for entitlement + plan lookup (`apps/api/server.py`, `service.py`).
 - Added minimal Solidity subscription contract artifact (`contracts/OmegaClawSubscription.sol`).
 - Added event replay fixture and replay script (`contracts/fixtures/*`, `scripts/replay_subscription_events.py`).
 

@@ -12,6 +12,7 @@ Available endpoints:
 - GET /health
 - GET /status
 - POST /wallet/connect
+- GET /subscription/status?session_id=...
 - POST /subscription/record
 - POST /signals/ingest
 - GET /signals/feed?session_id=...&limit=...

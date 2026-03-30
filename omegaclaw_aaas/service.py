@@ -167,6 +167,42 @@ class OmegaClawService:
         entitlement = self.subscriptions.sync_wallet_entitlement(wallet_address, trace_id=trace_id)
         return {"event_id": event_id, "entitlement": entitlement}
 
+    def subscription_status(self, session_id: str):
+        user = self.auth.user_from_session(session_id)
+        entitlement = self.subscriptions.entitlement_for_user(user["user_id"])
+        if not entitlement:
+            return {
+                "user_id": user["user_id"],
+                "wallet_address": user["wallet_address"],
+                "entitlement": None,
+                "plan": None,
+            }
+        plan = self.db.query_one(
+            """
+            SELECT plan_id, name, tier, price_asi, period_days, signal_delay_seconds, features_json
+            FROM subscription_plans
+            WHERE plan_id = ?
+            """,
+            (entitlement["plan_id"],),
+        )
+        plan_payload = None
+        if plan:
+            plan_payload = {
+                "plan_id": plan["plan_id"],
+                "name": plan["name"],
+                "tier": plan["tier"],
+                "price_asi": plan["price_asi"],
+                "period_days": int(plan["period_days"]),
+                "signal_delay_seconds": int(plan["signal_delay_seconds"]),
+                "features": json.loads(plan["features_json"]),
+            }
+        return {
+            "user_id": user["user_id"],
+            "wallet_address": user["wallet_address"],
+            "entitlement": entitlement,
+            "plan": plan_payload,
+        }
+
     def ingest_and_generate_signal(
         self,
         venue: str,

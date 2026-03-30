@@ -41,6 +41,20 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertIsNone(payload)
         self.assertIn(b"OmegaClaw AaaS Console", raw)
 
+    def test_subscription_status_without_entitlement(self):
+        status, wallet = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x000000000000000000000000000000000000001c"},
+        )
+        self.assertEqual(200, status)
+        session_id = wallet["data"]["session"]["session_id"]
+
+        status, sub_status, _ = self._get("/subscription/status?session_id={}".format(session_id))
+        self.assertEqual(200, status)
+        self.assertTrue(sub_status["ok"])
+        self.assertIsNone(sub_status["data"]["entitlement"])
+        self.assertIsNone(sub_status["data"]["plan"])
+
     def test_end_to_end_http_flow(self):
         status, wallet = self._post(
             "/wallet/connect",
@@ -62,6 +76,12 @@ class OmegaApiAppTest(unittest.TestCase):
         )
         self.assertEqual(200, status)
         self.assertTrue(sub["ok"])
+
+        status, sub_status, _ = self._get("/subscription/status?session_id={}".format(session_id))
+        self.assertEqual(200, status)
+        self.assertTrue(sub_status["ok"])
+        self.assertEqual("active", sub_status["data"]["entitlement"]["status"])
+        self.assertEqual("pro", sub_status["data"]["entitlement"]["tier"])
 
         status, grant = self._post(
             "/admin/grant",
