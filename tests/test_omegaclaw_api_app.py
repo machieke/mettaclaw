@@ -534,6 +534,81 @@ class OmegaApiAppTest(unittest.TestCase):
         plan_ids = {item["plan_id"] for item in plans["data"]}
         self.assertIn("pro-weekly", plan_ids)
 
+    def test_admin_observability_summary_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x0000000000000000000000000000000000000012"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "2" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        status, trader = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x0000000000000000000000000000000000000013"},
+        )
+        self.assertEqual(200, status)
+        trader_session = trader["data"]["session"]["session_id"]
+        trader_wallet = trader["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": trader_wallet,
+                "plan_id": "pro-monthly",
+                "tx_hash": "0x" + "3" * 64,
+                "event_type": "purchase",
+            },
+        )
+
+        self._post("/signals/ingest", {"venue": "mock_perp", "instrument": "ETH-USD", "price": 100})
+        status, signal = self._post("/signals/ingest", {"venue": "mock_perp", "instrument": "ETH-USD", "price": 102})
+        self.assertEqual(200, status)
+        signal_id = signal["data"]["signal_id"]
+
+        status, intent = self._post(
+            "/execution/intents",
+            {
+                "session_id": trader_session,
+                "signal_id": signal_id,
+                "venue_key": "mock_perp",
+                "notional_wei": "1000000000000000000",
+                "leverage_x": 2,
+            },
+        )
+        self.assertEqual(200, status)
+        intent_id = intent["data"]["intent_id"]
+
+        self._post(
+            "/execution/enqueue",
+            {
+                "session_id": trader_session,
+                "intent_id": intent_id,
+                "approved": True,
+                "max_attempts": 3,
+            },
+        )
+        self._post("/worker/execution/process", {"limit": 10})
+
+        status, summary, _ = self._get("/admin/observability/summary?session_id={}".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertTrue(summary["ok"])
+        data = summary["data"]
+        self.assertGreaterEqual(data["users_total"], 2)
+        self.assertGreaterEqual(data["active_entitlements"], 2)
+        self.assertGreaterEqual(data["signals_24h"], 1)
+        self.assertGreaterEqual(data["execution_intents_24h"], 1)
+        self.assertGreaterEqual(data["attempts_executed_24h"], 1)
+
     def test_operating_modes_api_flow(self):
         status, admin = self._post(
             "/wallet/connect",

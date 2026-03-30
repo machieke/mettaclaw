@@ -56,6 +56,8 @@ class OmegaApiApp:
             return self._admin_risk_presets(query)
         if method == "GET" and path == "/admin/subscription-plans":
             return self._admin_subscription_plans(query)
+        if method == "GET" and path == "/admin/observability/summary":
+            return self._admin_observability_summary(query)
         if method == "GET" and path == "/admin/modes":
             return self._admin_modes(query)
         if method == "GET" and path == "/risk/preset":
@@ -406,6 +408,24 @@ class OmegaApiApp:
         try:
             rows = self.service.list_subscription_plans_from_session(session_id=session_id)
             return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _admin_observability_summary(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        now_ts_raw = (query.get("now_ts") or [""])[0]
+        now_ts = int(now_ts_raw) if str(now_ts_raw).strip() else None
+        try:
+            out = self.service.observability_summary_from_session(session_id=session_id, now_ts=now_ts)
+            return self._json(HTTPStatus.OK, {"ok": True, "data": out})
         except DomainError as exc:
             return self._json(
                 int(exc.status_code),

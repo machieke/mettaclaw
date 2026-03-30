@@ -524,6 +524,66 @@ class OmegaClawService:
         self.admin.require_admin(user["user_id"])
         return self.subscriptions.list_plans()
 
+    def observability_summary_from_session(self, session_id: str, now_ts: Optional[int] = None):
+        user = self.auth.user_from_session(session_id)
+        self.admin.require_admin(user["user_id"])
+        now = int(time.time()) if now_ts is None else int(now_ts)
+        since = now - 86400
+
+        def _count(sql: str, params=()):  # noqa: B006
+            row = self.db.query_one(sql, params)
+            return int(row["c"]) if row else 0
+
+        users_total = _count("SELECT COUNT(*) AS c FROM users")
+        active_entitlements = _count(
+            """
+            SELECT COUNT(*) AS c
+            FROM subscription_entitlements se
+            JOIN (
+                SELECT user_id, MAX(updated_at) AS max_updated
+                FROM subscription_entitlements
+                GROUP BY user_id
+            ) latest
+              ON se.user_id = latest.user_id
+             AND se.updated_at = latest.max_updated
+            WHERE se.status IN ('active','grace')
+            """
+        )
+        signals_24h = _count("SELECT COUNT(*) AS c FROM signals WHERE timestamp >= ?", (since,))
+        intents_24h = _count("SELECT COUNT(*) AS c FROM execution_intents WHERE created_at >= ?", (since,))
+        attempts_executed_24h = _count(
+            "SELECT COUNT(*) AS c FROM execution_attempts WHERE created_at >= ? AND status = 'executed'",
+            (since,),
+        )
+        attempts_failed_24h = _count(
+            "SELECT COUNT(*) AS c FROM execution_attempts WHERE created_at >= ? AND status = 'failed'",
+            (since,),
+        )
+        jobs_pending = _count("SELECT COUNT(*) AS c FROM execution_jobs WHERE status = 'pending'")
+        jobs_failed = _count("SELECT COUNT(*) AS c FROM execution_jobs WHERE status = 'failed'")
+        jobs_dead = _count("SELECT COUNT(*) AS c FROM execution_jobs WHERE status = 'dead'")
+        dead_letters_24h = _count(
+            "SELECT COUNT(*) AS c FROM execution_dead_letters WHERE created_at >= ?",
+            (since,),
+        )
+
+        return {
+            "as_of": now,
+            "window_seconds": 86400,
+            "users_total": users_total,
+            "active_entitlements": active_entitlements,
+            "signals_24h": signals_24h,
+            "execution_intents_24h": intents_24h,
+            "attempts_executed_24h": attempts_executed_24h,
+            "attempts_failed_24h": attempts_failed_24h,
+            "jobs_pending": jobs_pending,
+            "jobs_failed": jobs_failed,
+            "jobs_dead": jobs_dead,
+            "dead_letters_24h": dead_letters_24h,
+            "execution_enabled": self.admin.execution_enabled(),
+            "operating_modes": self.admin.current_modes(),
+        }
+
     def set_execution_enabled(self, session_id: str, enabled: bool):
         user = self.auth.user_from_session(session_id)
         self.admin.set_execution_enabled(enabled, actor_user_id=user["user_id"])

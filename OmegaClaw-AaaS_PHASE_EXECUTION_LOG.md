@@ -65,6 +65,7 @@
 ### Phase 8 — Auditability and Observability
 - Added append-only audit log with trace lookup (`audit.py`).
 - Added event coverage across auth, subscription, market data, signals, risk, execution, and admin flows.
+- Added admin observability summary endpoint for operational health metrics (`apps/api/server.py`, `service.py`).
 
 ### Phase 9 — Admin and Config
 - Added admin roles, feature flags, venue/strategy toggles, and global execution kill switch (`admin.py`).
