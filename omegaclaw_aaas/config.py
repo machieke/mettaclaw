@@ -14,6 +14,8 @@ class AppConfig:
     execution_intent_rate_limit_window_seconds: int = 60
     execution_enqueue_rate_limit_count: int = 30
     execution_enqueue_rate_limit_window_seconds: int = 60
+    wallet_challenge_rate_limit_count: int = 30
+    wallet_challenge_rate_limit_window_seconds: int = 60
     admin_shared_secret: str = ""
 
     @classmethod
@@ -40,6 +42,11 @@ class AppConfig:
             execution_enqueue_rate_limit_count=_as_int("OMEGACLAW_EXECUTION_ENQUEUE_RATE_LIMIT_COUNT", 30),
             execution_enqueue_rate_limit_window_seconds=_as_int(
                 "OMEGACLAW_EXECUTION_ENQUEUE_RATE_LIMIT_WINDOW_SECONDS",
+                60,
+            ),
+            wallet_challenge_rate_limit_count=_as_int("OMEGACLAW_WALLET_CHALLENGE_RATE_LIMIT_COUNT", 30),
+            wallet_challenge_rate_limit_window_seconds=_as_int(
+                "OMEGACLAW_WALLET_CHALLENGE_RATE_LIMIT_WINDOW_SECONDS",
                 60,
             ),
             admin_shared_secret=os.getenv("OMEGACLAW_ADMIN_SHARED_SECRET", "").strip(),

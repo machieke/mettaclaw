@@ -107,6 +107,7 @@ class OmegaClawService:
         }
 
     def connect_wallet(self, wallet_address: str, trace_id: str = ""):
+        self._enforce_wallet_challenge_rate_limit(wallet_address)
         challenge = self.auth.issue_wallet_challenge(wallet_address, trace_id=trace_id)
         signature = self.auth.expected_signature(wallet_address, challenge["challenge"])
         session = self.auth.verify_wallet_signature(
@@ -123,6 +124,7 @@ class OmegaClawService:
         signer: Callable[[str, str], str],
         trace_id: str = "",
     ):
+        self._enforce_wallet_challenge_rate_limit(wallet_address)
         challenge = self.auth.issue_wallet_challenge(wallet_address, trace_id=trace_id)
         signature = signer(wallet_address, challenge["challenge"])
         session = self.auth.verify_wallet_signature(
@@ -135,6 +137,15 @@ class OmegaClawService:
 
     def user_from_session(self, session_id: str):
         return self.auth.user_from_session(session_id)
+
+    def _enforce_wallet_challenge_rate_limit(self, wallet_address: str):
+        wallet = str(wallet_address).strip().lower()
+        self.rate_limiter.check_or_raise(
+            scope="auth.wallet_challenge",
+            actor_id=wallet,
+            limit=self.config.wallet_challenge_rate_limit_count,
+            window_seconds=self.config.wallet_challenge_rate_limit_window_seconds,
+        )
 
     def record_subscription(
         self,

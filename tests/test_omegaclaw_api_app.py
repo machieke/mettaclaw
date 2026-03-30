@@ -425,6 +425,35 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertEqual(429, status)
         self.assertEqual("rate_limited", second["error"])
 
+    def test_wallet_connect_rate_limit_returns_429(self):
+        self.app.close()
+        service = OmegaClawService(
+            AppConfig(
+                database_path=":memory:",
+                session_ttl_seconds=3600,
+                challenge_ttl_seconds=300,
+                default_subscription_days=30,
+                entitlement_grace_seconds=3600,
+                execution_intent_ttl_seconds=120,
+                execution_intent_rate_limit_count=20,
+                execution_intent_rate_limit_window_seconds=60,
+                execution_enqueue_rate_limit_count=30,
+                execution_enqueue_rate_limit_window_seconds=60,
+                wallet_challenge_rate_limit_count=1,
+                wallet_challenge_rate_limit_window_seconds=60,
+            )
+        )
+        self.app = OmegaApiApp(service=service)
+
+        payload = {"wallet_address": "0x0000000000000000000000000000000000000017"}
+        status, first = self._post("/wallet/connect", payload)
+        self.assertEqual(200, status)
+        self.assertTrue(first["ok"])
+
+        status, second = self._post("/wallet/connect", payload)
+        self.assertEqual(429, status)
+        self.assertEqual("rate_limited", second["error"])
+
     def test_risk_preset_api_flow(self):
         status, admin = self._post(
             "/wallet/connect",

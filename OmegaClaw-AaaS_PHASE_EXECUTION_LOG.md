@@ -88,5 +88,6 @@
 - Added optional admin shared-secret hardening for privileged APIs (`OMEGACLAW_ADMIN_SHARED_SECRET`).
 - Added admin maintenance cleanup endpoint for stale idempotency/rate-limit/dead-letter rows.
 - Added admin security posture endpoint for runtime hardening visibility.
+- Added wallet challenge rate limiting for auth abuse resistance.
 - Added explicit staged rollout runbook for production promotion gates and abort criteria (`docs/runbooks/staged-rollout-plan.md`).
 - Added architecture notes and runbooks under `docs/architecture` and `docs/runbooks`.
