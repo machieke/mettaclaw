@@ -42,6 +42,7 @@
 - Added adapter registry (`adapters/__init__.py`).
 - Added mock adapter and capability matrix (`adapters/mock.py`).
 - Added first real adapter bridge to existing EVM intent flow (`adapters/evm_perp.py`).
+- Added shared adapter conformance tests for normalized contract behavior (`tests/test_adapter_conformance.py`).
 
 ### Phase 5 — Assisted Execution
 - Added execution intent and attempt lifecycle (`execution.py`).
