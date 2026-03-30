@@ -292,6 +292,55 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertTrue(active["ok"])
         self.assertEqual("safe-pro-api", active["data"]["preset_id"])
 
+    def test_operating_modes_api_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x0000000000000000000000000000000000000009"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "9" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        status, sm = self._post(
+            "/admin/modes/signals-only",
+            {"session_id": admin_session, "enabled": True},
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(sm["ok"])
+        self.assertTrue(sm["data"]["signals_only"])
+
+        status, qm = self._post(
+            "/admin/modes/queue-pause",
+            {"session_id": admin_session, "enabled": True},
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(qm["ok"])
+        self.assertTrue(qm["data"]["queue_paused"])
+
+        status, ai = self._post(
+            "/admin/modes/adapter-isolation",
+            {"session_id": admin_session, "venue_key": "mock_perp", "enabled": True},
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(ai["ok"])
+        self.assertIn("mock_perp", ai["data"]["isolated_adapters"])
+
+        status, modes, _ = self._get("/admin/modes?session_id={}".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertTrue(modes["ok"])
+        self.assertTrue(modes["data"]["signals_only"])
+        self.assertTrue(modes["data"]["queue_paused"])
+
 
 if __name__ == "__main__":
     unittest.main()

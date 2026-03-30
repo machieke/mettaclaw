@@ -197,6 +197,16 @@ class ExecutionQueueWorker:
         signals_per_policy: int = 20,
         max_attempts: int = 3,
     ):
+        if self.service.admin.signals_only_mode_enabled():
+            return {
+                "policies": 0,
+                "evaluated_signals": 0,
+                "queued_jobs": 0,
+                "skipped": 0,
+                "errors": 0,
+                "mode_blocked": 1,
+            }
+
         now = int(time.time()) if now_ts is None else int(now_ts)
         rows = self.service.db.query_all(
             """
@@ -215,6 +225,7 @@ class ExecutionQueueWorker:
             "queued_jobs": 0,
             "skipped": 0,
             "errors": 0,
+            "mode_blocked": 0,
         }
 
         for row in rows:
@@ -278,6 +289,16 @@ class ExecutionQueueWorker:
         return summary
 
     def process_once(self, now_ts: Optional[int] = None, limit: int = 20) -> Dict[str, int]:
+        if self.service.admin.queue_paused_mode_enabled():
+            return {
+                "picked": 0,
+                "succeeded": 0,
+                "failed": 0,
+                "dead": 0,
+                "paused": 1,
+                "isolated": 0,
+            }
+
         now = int(time.time()) if now_ts is None else int(now_ts)
         rows = self.service.db.query_all(
             """
@@ -296,12 +317,31 @@ class ExecutionQueueWorker:
             "succeeded": 0,
             "failed": 0,
             "dead": 0,
+            "paused": 0,
+            "isolated": 0,
         }
 
         for row in rows:
             job_id = row["job_id"]
             attempts = int(row["attempts"])
             max_attempts = int(row["max_attempts"])
+
+            intent_meta = self.service.db.query_one(
+                "SELECT venue_key FROM execution_intents WHERE intent_id = ?",
+                (row["intent_id"],),
+            )
+            venue_key = intent_meta["venue_key"] if intent_meta else ""
+            if self.service.admin.adapter_isolated(venue_key):
+                self.service.db.execute(
+                    """
+                    UPDATE execution_jobs
+                    SET status = ?, next_run_at = ?, updated_at = ?
+                    WHERE job_id = ?
+                    """,
+                    ("pending", now + self.retry_delay_seconds, now, job_id),
+                )
+                summary["isolated"] += 1
+                continue
 
             self.service.db.execute(
                 "UPDATE execution_jobs SET status = ?, updated_at = ? WHERE job_id = ?",
@@ -379,8 +419,13 @@ def run_loop(interval_seconds: int = 3, limit: int = 20, retry_delay_seconds: in
         while True:
             out = worker.process_once(limit=limit)
             print(
-                "[execution-worker] picked={} succeeded={} failed={} dead={}".format(
-                    out["picked"], out["succeeded"], out["failed"], out["dead"]
+                "[execution-worker] picked={} succeeded={} failed={} dead={} paused={} isolated={}".format(
+                    out["picked"],
+                    out["succeeded"],
+                    out["failed"],
+                    out["dead"],
+                    out.get("paused", 0),
+                    out.get("isolated", 0),
                 )
             )
             time.sleep(max(1, int(interval_seconds)))

@@ -22,6 +22,10 @@ Available endpoints:
 - POST /admin/grant
 - POST /admin/execution-toggle
 - POST /admin/register-evm-adapter
+- POST /admin/modes/signals-only
+- POST /admin/modes/queue-pause
+- POST /admin/modes/adapter-isolation
+- GET /admin/modes?session_id=...
 - POST /admin/risk-presets/upsert
 - POST /admin/risk-presets/assign
 - GET /admin/risk-presets?session_id=...&enabled_only=true|false

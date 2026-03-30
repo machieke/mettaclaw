@@ -65,6 +65,10 @@
 
 ### Phase 9 — Admin and Config
 - Added admin roles, feature flags, venue/strategy toggles, and global execution kill switch (`admin.py`).
+- Added incident-safe operating modes:
+  - signals-only mode
+  - queue-paused mode
+  - per-adapter isolation mode
 
 ### Phase 10 — Hardening and Release Prep
 - Added end-to-end and phase-focused tests (`tests/test_omegaclaw_aaas.py`).

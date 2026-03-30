@@ -50,6 +50,8 @@ class OmegaApiApp:
             return self._automation_policies(query)
         if method == "GET" and path == "/admin/risk-presets":
             return self._admin_risk_presets(query)
+        if method == "GET" and path == "/admin/modes":
+            return self._admin_modes(query)
         if method == "GET" and path == "/risk/preset":
             return self._user_risk_preset(query)
 
@@ -76,6 +78,9 @@ class OmegaApiApp:
             "/admin/grant": self._admin_grant,
             "/admin/execution-toggle": self._admin_execution_toggle,
             "/admin/register-evm-adapter": self._admin_register_evm_adapter,
+            "/admin/modes/signals-only": self._admin_mode_signals_only,
+            "/admin/modes/queue-pause": self._admin_mode_queue_pause,
+            "/admin/modes/adapter-isolation": self._admin_mode_adapter_isolation,
             "/admin/risk-presets/upsert": self._admin_risk_preset_upsert,
             "/admin/risk-presets/assign": self._admin_risk_preset_assign,
             "/worker/execution/process": self._worker_execution_process,
@@ -208,6 +213,25 @@ class OmegaApiApp:
             enabled=bool(payload.get("enabled", True)),
         )
 
+    def _admin_mode_signals_only(self, payload: Dict[str, Any]):
+        return self.service.set_signals_only_mode(
+            session_id=str(payload.get("session_id", "")).strip(),
+            enabled=bool(payload.get("enabled", False)),
+        )
+
+    def _admin_mode_queue_pause(self, payload: Dict[str, Any]):
+        return self.service.set_queue_paused_mode(
+            session_id=str(payload.get("session_id", "")).strip(),
+            enabled=bool(payload.get("enabled", False)),
+        )
+
+    def _admin_mode_adapter_isolation(self, payload: Dict[str, Any]):
+        return self.service.set_adapter_isolation(
+            session_id=str(payload.get("session_id", "")).strip(),
+            venue_key=str(payload.get("venue_key", "")).strip().lower(),
+            enabled=bool(payload.get("enabled", True)),
+        )
+
     def _worker_execution_process(self, payload: Dict[str, Any]):
         return self.execution_worker.process_once(
             now_ts=payload.get("now_ts"),
@@ -281,6 +305,23 @@ class OmegaApiApp:
                 enabled_only=enabled_only,
             )
             return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _admin_modes(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        try:
+            user = self.service.auth.user_from_session(session_id)
+            self.service.admin.require_admin(user["user_id"])
+            return self._json(HTTPStatus.OK, {"ok": True, "data": self.service.operating_modes()})
         except DomainError as exc:
             return self._json(
                 int(exc.status_code),

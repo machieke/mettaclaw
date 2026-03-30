@@ -77,6 +77,12 @@ class ExecutionService:
     ):
         if not self.admin.execution_enabled():
             raise DomainError("execution_disabled", "execution is currently disabled", 503)
+        if self.admin.signals_only_mode_enabled():
+            raise DomainError(
+                "signals_only_mode",
+                "execution intent creation is blocked while signals-only mode is active",
+                503,
+            )
 
         entitlement = self.subscriptions.entitlement_for_user(user_id)
         if not entitlement or entitlement["status"] not in ("active", "grace"):

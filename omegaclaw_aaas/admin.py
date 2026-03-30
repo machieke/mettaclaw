@@ -10,6 +10,9 @@ from .errors import DomainError
 
 class AdminService:
     EXECUTION_SWITCH_FLAG = "execution.global_enabled"
+    SIGNALS_ONLY_MODE_FLAG = "mode.signals_only"
+    QUEUE_PAUSED_MODE_FLAG = "mode.queue_paused"
+    ADAPTER_ISOLATION_PREFIX = "mode.adapter_isolated."
 
     def __init__(self, db: Database, audit: AuditLog):
         self.db = db
@@ -78,6 +81,67 @@ class AdminService:
 
     def execution_enabled(self):
         return self.feature_enabled(self.EXECUTION_SWITCH_FLAG, default=True)
+
+    def set_signals_only_mode(self, enabled: bool, actor_user_id: str):
+        self.set_feature_flag(
+            self.SIGNALS_ONLY_MODE_FLAG,
+            enabled,
+            "global",
+            "Signals-only mode. New execution intents are blocked while signal feed remains active.",
+            actor_user_id,
+        )
+
+    def signals_only_mode_enabled(self):
+        return self.feature_enabled(self.SIGNALS_ONLY_MODE_FLAG, default=False)
+
+    def set_queue_paused_mode(self, enabled: bool, actor_user_id: str):
+        self.set_feature_flag(
+            self.QUEUE_PAUSED_MODE_FLAG,
+            enabled,
+            "global",
+            "Queue paused mode. Execution queue worker does not process jobs.",
+            actor_user_id,
+        )
+
+    def queue_paused_mode_enabled(self):
+        return self.feature_enabled(self.QUEUE_PAUSED_MODE_FLAG, default=False)
+
+    def set_adapter_isolated(self, venue_key: str, enabled: bool, actor_user_id: str):
+        clean_venue = str(venue_key or "").strip().lower()
+        if not clean_venue:
+            raise DomainError("invalid_venue", "venue_key is required", 400)
+        flag_key = self.ADAPTER_ISOLATION_PREFIX + clean_venue
+        self.set_feature_flag(
+            flag_key,
+            enabled,
+            "adapter",
+            "Isolate adapter processing for venue {}".format(clean_venue),
+            actor_user_id,
+        )
+
+    def adapter_isolated(self, venue_key: str):
+        clean_venue = str(venue_key or "").strip().lower()
+        if not clean_venue:
+            return False
+        return self.feature_enabled(self.ADAPTER_ISOLATION_PREFIX + clean_venue, default=False)
+
+    def current_modes(self):
+        rows = self.db.query_all(
+            """
+            SELECT key
+            FROM feature_flags
+            WHERE key LIKE ? AND enabled = 1
+            ORDER BY key ASC
+            """,
+            (self.ADAPTER_ISOLATION_PREFIX + "%",),
+        )
+        isolated = [row["key"][len(self.ADAPTER_ISOLATION_PREFIX) :] for row in rows]
+        return {
+            "signals_only": self.signals_only_mode_enabled(),
+            "queue_paused": self.queue_paused_mode_enabled(),
+            "execution_enabled": self.execution_enabled(),
+            "isolated_adapters": isolated,
+        }
 
     def set_strategy_enabled(self, strategy_id: str, enabled: bool, actor_user_id: str):
         self.require_admin(actor_user_id)

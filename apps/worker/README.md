@@ -20,3 +20,6 @@ The execution worker also supports policy-driven auto-enqueue:
 - store policy rows in `auto_execution_policies`
 - run auto-queue through API endpoint `/automation/run-auto-enqueue`
 - process queued jobs through `/worker/execution/process`
+- honors incident modes:
+  - queue pause (`/admin/modes/queue-pause`)
+  - adapter isolation (`/admin/modes/adapter-isolation`)

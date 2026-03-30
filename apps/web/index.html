@@ -183,6 +183,29 @@
         </select>
         <button class="warn" onclick="setExecutionSwitch()">Set Execution Switch</button>
 
+        <label for="signalsOnlyMode">Signals-Only Mode</label>
+        <select id="signalsOnlyMode">
+          <option value="false">off</option>
+          <option value="true">on</option>
+        </select>
+        <button class="secondary" onclick="setSignalsOnlyMode()">Set Signals-Only Mode</button>
+
+        <label for="queuePauseMode">Queue-Paused Mode</label>
+        <select id="queuePauseMode">
+          <option value="false">off</option>
+          <option value="true">on</option>
+        </select>
+        <button class="secondary" onclick="setQueuePauseMode()">Set Queue-Paused Mode</button>
+
+        <label for="isolationVenue">Adapter Isolation Venue</label>
+        <input id="isolationVenue" value="mock_perp" />
+        <label for="isolationEnabled">Adapter Isolation Enabled</label>
+        <select id="isolationEnabled">
+          <option value="true">isolated</option>
+          <option value="false">normal</option>
+        </select>
+        <button class="secondary" onclick="setAdapterIsolation()">Set Adapter Isolation</button>
+
         <label for="evmProtocol">EVM Protocol</label>
         <select id="evmProtocol">
           <option value="gmx">gmx</option>
@@ -460,6 +483,59 @@
         return;
       }
       setStatus("adminStatus", `Execution enabled: ${result.data.execution_enabled}`);
+    }
+
+    async function setSignalsOnlyMode() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const enabled = byId("signalsOnlyMode").value === "true";
+      const result = await post("/admin/modes/signals-only", {
+        session_id: state.sessionId,
+        enabled
+      });
+      if (!result.ok) {
+        setStatus("adminStatus", `Signals-only toggle failed: ${result.error}`);
+        return;
+      }
+      setStatus("adminStatus", `Modes updated. signals_only=${result.data.signals_only}`);
+    }
+
+    async function setQueuePauseMode() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const enabled = byId("queuePauseMode").value === "true";
+      const result = await post("/admin/modes/queue-pause", {
+        session_id: state.sessionId,
+        enabled
+      });
+      if (!result.ok) {
+        setStatus("adminStatus", `Queue mode toggle failed: ${result.error}`);
+        return;
+      }
+      setStatus("adminStatus", `Modes updated. queue_paused=${result.data.queue_paused}`);
+    }
+
+    async function setAdapterIsolation() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const enabled = byId("isolationEnabled").value === "true";
+      const venue = byId("isolationVenue").value.trim().toLowerCase();
+      const result = await post("/admin/modes/adapter-isolation", {
+        session_id: state.sessionId,
+        venue_key: venue,
+        enabled
+      });
+      if (!result.ok) {
+        setStatus("adminStatus", `Adapter isolation failed: ${result.error}`);
+        return;
+      }
+      setStatus("adminStatus", `Modes updated. isolated=${result.data.isolated_adapters.join(",") || "none"}`);
     }
 
     async function registerEvmAdapter() {

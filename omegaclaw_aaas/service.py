@@ -228,6 +228,24 @@ class OmegaClawService:
         self.admin.set_execution_enabled(enabled, actor_user_id=user["user_id"])
         return {"execution_enabled": self.admin.execution_enabled()}
 
+    def set_signals_only_mode(self, session_id: str, enabled: bool):
+        user = self.auth.user_from_session(session_id)
+        self.admin.set_signals_only_mode(enabled, actor_user_id=user["user_id"])
+        return self.admin.current_modes()
+
+    def set_queue_paused_mode(self, session_id: str, enabled: bool):
+        user = self.auth.user_from_session(session_id)
+        self.admin.set_queue_paused_mode(enabled, actor_user_id=user["user_id"])
+        return self.admin.current_modes()
+
+    def set_adapter_isolation(self, session_id: str, venue_key: str, enabled: bool):
+        user = self.auth.user_from_session(session_id)
+        self.admin.set_adapter_isolated(venue_key=venue_key, enabled=enabled, actor_user_id=user["user_id"])
+        return self.admin.current_modes()
+
+    def operating_modes(self):
+        return self.admin.current_modes()
+
     def register_evm_adapter_from_session(
         self,
         session_id: str,
@@ -298,6 +316,7 @@ class OmegaClawService:
             "strategy_active": bool(self.strategy.active_strategy_version()),
             "adapters": list(self.adapters.capability_matrix().keys()),
             "execution_enabled": self.admin.execution_enabled(),
+            "operating_modes": self.admin.current_modes(),
         }
 
     def typed_response(self, fn: Callable, *args, **kwargs):
