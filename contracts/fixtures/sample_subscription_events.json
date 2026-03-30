@@ -1,0 +1,42 @@
+[
+  {
+    "wallet_address": "0x00000000000000000000000000000000000000aa",
+    "plan_id": "pro-monthly",
+    "event_type": "purchase",
+    "tx_hash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "metadata": {
+      "source": "SubscriptionPurchased",
+      "plan_ref": "pro-monthly"
+    }
+  },
+  {
+    "wallet_address": "0x00000000000000000000000000000000000000aa",
+    "plan_id": "pro-monthly",
+    "event_type": "renewal",
+    "tx_hash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "metadata": {
+      "source": "SubscriptionPurchased",
+      "plan_ref": "pro-monthly"
+    }
+  },
+  {
+    "wallet_address": "0x00000000000000000000000000000000000000bb",
+    "plan_id": "basic-monthly",
+    "event_type": "purchase",
+    "tx_hash": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "metadata": {
+      "source": "SubscriptionPurchased",
+      "plan_ref": "basic-monthly"
+    }
+  },
+  {
+    "wallet_address": "0x00000000000000000000000000000000000000bb",
+    "plan_id": "basic-monthly",
+    "event_type": "cancel",
+    "tx_hash": "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "metadata": {
+      "source": "SubscriptionCanceled",
+      "plan_ref": "basic-monthly"
+    }
+  }
+]

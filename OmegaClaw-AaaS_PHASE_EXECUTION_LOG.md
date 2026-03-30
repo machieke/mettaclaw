@@ -24,6 +24,8 @@
 - Added canonical domain types (`types.py`).
 - Implemented wallet challenge/signature session flow (`auth.py`).
 - Implemented subscription plans/events/entitlement sync (`subscriptions.py`).
+- Added minimal Solidity subscription contract artifact (`contracts/OmegaClawSubscription.sol`).
+- Added event replay fixture and replay script (`contracts/fixtures/*`, `scripts/replay_subscription_events.py`).
 
 ### Phase 2 — Signal Pipeline v1
 - Implemented normalized market data ingestion (`market_data.py`).
@@ -73,4 +75,5 @@
 ### Phase 10 — Hardening and Release Prep
 - Added end-to-end and phase-focused tests (`tests/test_omegaclaw_aaas.py`).
 - Added API and worker tests (`tests/test_omegaclaw_api_app.py`, `tests/test_signal_worker.py`, `tests/test_execution_worker.py`).
+- Added subscription event replay test (`tests/test_subscription_event_replay.py`).
 - Added architecture notes and runbooks under `docs/architecture` and `docs/runbooks`.
