@@ -14,6 +14,7 @@ class AppConfig:
     execution_intent_rate_limit_window_seconds: int = 60
     execution_enqueue_rate_limit_count: int = 30
     execution_enqueue_rate_limit_window_seconds: int = 60
+    admin_shared_secret: str = ""
 
     @classmethod
     def from_env(cls):
@@ -41,4 +42,5 @@ class AppConfig:
                 "OMEGACLAW_EXECUTION_ENQUEUE_RATE_LIMIT_WINDOW_SECONDS",
                 60,
             ),
+            admin_shared_secret=os.getenv("OMEGACLAW_ADMIN_SHARED_SECRET", "").strip(),
         )

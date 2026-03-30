@@ -254,12 +254,14 @@ class OmegaApiApp:
         return self.service.grant_admin_from_session(
             session_id=str(payload.get("session_id", "")).strip(),
             role=str(payload.get("role", "operator")).strip(),
+            admin_token=self._admin_token_from_payload(payload),
         )
 
     def _admin_execution_toggle(self, payload: Dict[str, Any]):
         return self.service.set_execution_enabled(
             session_id=str(payload.get("session_id", "")).strip(),
             enabled=bool(payload.get("enabled", False)),
+            admin_token=self._admin_token_from_payload(payload),
         )
 
     def _admin_register_evm_adapter(self, payload: Dict[str, Any]):
@@ -269,18 +271,21 @@ class OmegaApiApp:
             collateral_symbol=str(payload.get("collateral_symbol", "USDC")).strip().upper(),
             default_slippage_bps=int(payload.get("default_slippage_bps", 50)),
             enabled=bool(payload.get("enabled", True)),
+            admin_token=self._admin_token_from_payload(payload),
         )
 
     def _admin_mode_signals_only(self, payload: Dict[str, Any]):
         return self.service.set_signals_only_mode(
             session_id=str(payload.get("session_id", "")).strip(),
             enabled=bool(payload.get("enabled", False)),
+            admin_token=self._admin_token_from_payload(payload),
         )
 
     def _admin_mode_queue_pause(self, payload: Dict[str, Any]):
         return self.service.set_queue_paused_mode(
             session_id=str(payload.get("session_id", "")).strip(),
             enabled=bool(payload.get("enabled", False)),
+            admin_token=self._admin_token_from_payload(payload),
         )
 
     def _admin_mode_adapter_isolation(self, payload: Dict[str, Any]):
@@ -288,6 +293,7 @@ class OmegaApiApp:
             session_id=str(payload.get("session_id", "")).strip(),
             venue_key=str(payload.get("venue_key", "")).strip().lower(),
             enabled=bool(payload.get("enabled", True)),
+            admin_token=self._admin_token_from_payload(payload),
         )
 
     def _admin_subscription_plan_upsert(self, payload: Dict[str, Any]):
@@ -300,6 +306,7 @@ class OmegaApiApp:
             period_days=int(payload.get("period_days", 30)),
             signal_delay_seconds=int(payload.get("signal_delay_seconds", 0)),
             features=payload.get("features") or [],
+            admin_token=self._admin_token_from_payload(payload),
         )
 
     def _worker_execution_process(self, payload: Dict[str, Any]):
@@ -319,8 +326,10 @@ class OmegaApiApp:
         return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
 
     def _automation_policy_upsert(self, payload: Dict[str, Any]):
-        user = self.service.auth.user_from_session(str(payload.get("session_id", "")).strip())
-        self.service.admin.require_admin(user["user_id"])
+        self.service.require_admin_from_session(
+            session_id=str(payload.get("session_id", "")).strip(),
+            admin_token=self._admin_token_from_payload(payload),
+        )
         return self.execution_worker.upsert_auto_policy(
             policy_id=payload.get("policy_id"),
             user_id=str(payload.get("target_user_id", "")).strip(),
@@ -334,8 +343,10 @@ class OmegaApiApp:
         )
 
     def _automation_run_auto_enqueue(self, payload: Dict[str, Any]):
-        user = self.service.auth.user_from_session(str(payload.get("session_id", "")).strip())
-        self.service.admin.require_admin(user["user_id"])
+        self.service.require_admin_from_session(
+            session_id=str(payload.get("session_id", "")).strip(),
+            admin_token=self._admin_token_from_payload(payload),
+        )
         return self.execution_worker.run_auto_enqueue(
             now_ts=payload.get("now_ts"),
             policy_limit=int(payload.get("policy_limit", 50)),
@@ -356,6 +367,7 @@ class OmegaApiApp:
             tier=str(payload.get("tier", "pro")).strip().lower(),
             policy=payload.get("policy") or {},
             enabled=bool(payload.get("enabled", True)),
+            admin_token=self._admin_token_from_payload(payload),
         )
 
     def _admin_risk_preset_assign(self, payload: Dict[str, Any]):
@@ -363,6 +375,7 @@ class OmegaApiApp:
             session_id=str(payload.get("session_id", "")).strip(),
             target_user_id=str(payload.get("target_user_id", "")).strip(),
             preset_id=str(payload.get("preset_id", "")).strip(),
+            admin_token=self._admin_token_from_payload(payload),
         )
 
     def _admin_risk_presets(self, query: Dict[str, Any]):
@@ -373,6 +386,7 @@ class OmegaApiApp:
             rows = self.service.list_risk_presets_from_session(
                 session_id=session_id,
                 enabled_only=enabled_only,
+                admin_token=self._admin_token_from_query(query),
             )
             return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
         except DomainError as exc:
@@ -389,9 +403,11 @@ class OmegaApiApp:
     def _admin_modes(self, query: Dict[str, Any]):
         session_id = (query.get("session_id") or [""])[0]
         try:
-            user = self.service.auth.user_from_session(session_id)
-            self.service.admin.require_admin(user["user_id"])
-            return self._json(HTTPStatus.OK, {"ok": True, "data": self.service.operating_modes()})
+            out = self.service.operating_modes_from_session(
+                session_id=session_id,
+                admin_token=self._admin_token_from_query(query),
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": out})
         except DomainError as exc:
             return self._json(
                 int(exc.status_code),
@@ -406,7 +422,10 @@ class OmegaApiApp:
     def _admin_subscription_plans(self, query: Dict[str, Any]):
         session_id = (query.get("session_id") or [""])[0]
         try:
-            rows = self.service.list_subscription_plans_from_session(session_id=session_id)
+            rows = self.service.list_subscription_plans_from_session(
+                session_id=session_id,
+                admin_token=self._admin_token_from_query(query),
+            )
             return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
         except DomainError as exc:
             return self._json(
@@ -424,7 +443,11 @@ class OmegaApiApp:
         now_ts_raw = (query.get("now_ts") or [""])[0]
         now_ts = int(now_ts_raw) if str(now_ts_raw).strip() else None
         try:
-            out = self.service.observability_summary_from_session(session_id=session_id, now_ts=now_ts)
+            out = self.service.observability_summary_from_session(
+                session_id=session_id,
+                now_ts=now_ts,
+                admin_token=self._admin_token_from_query(query),
+            )
             return self._json(HTTPStatus.OK, {"ok": True, "data": out})
         except DomainError as exc:
             return self._json(
@@ -459,6 +482,17 @@ class OmegaApiApp:
             return self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "web_index_missing"})
         content = self.web_index.read_bytes()
         return int(HTTPStatus.OK), "text/html; charset=utf-8", content
+
+    @staticmethod
+    def _admin_token_from_payload(payload: Dict[str, Any]) -> Optional[str]:
+        token = str(payload.get("admin_token", "")).strip()
+        return token or None
+
+    @staticmethod
+    def _admin_token_from_query(query: Dict[str, Any]) -> Optional[str]:
+        token = (query.get("admin_token") or [""])[0]
+        token_norm = str(token).strip()
+        return token_norm or None
 
     @staticmethod
     def _json(status: int, payload: Dict[str, Any]) -> Tuple[int, str, bytes]:

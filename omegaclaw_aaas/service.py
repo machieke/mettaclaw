@@ -477,8 +477,9 @@ class OmegaClawService:
                 ),
             )
 
-    def grant_admin_from_session(self, session_id: str, role: str = "operator"):
+    def grant_admin_from_session(self, session_id: str, role: str = "operator", admin_token: Optional[str] = None):
         user = self.auth.user_from_session(session_id)
+        self._require_admin_token(admin_token)
         self.admin.grant_admin(user["user_id"], role=role)
         return {"user_id": user["user_id"], "role": role}
 
@@ -493,9 +494,10 @@ class OmegaClawService:
         signal_delay_seconds: int,
         features: Optional[list] = None,
         trace_id: str = "",
+        admin_token: Optional[str] = None,
     ):
         user = self.auth.user_from_session(session_id)
-        self.admin.require_admin(user["user_id"])
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         pid = str(plan_id).strip().lower()
         feature_list = sorted({str(x).strip() for x in (features or []) if str(x).strip()})
         self.subscriptions.upsert_plan(
@@ -519,14 +521,19 @@ class OmegaClawService:
                 return row
         return {"plan_id": pid}
 
-    def list_subscription_plans_from_session(self, session_id: str):
+    def list_subscription_plans_from_session(self, session_id: str, admin_token: Optional[str] = None):
         user = self.auth.user_from_session(session_id)
-        self.admin.require_admin(user["user_id"])
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         return self.subscriptions.list_plans()
 
-    def observability_summary_from_session(self, session_id: str, now_ts: Optional[int] = None):
+    def observability_summary_from_session(
+        self,
+        session_id: str,
+        now_ts: Optional[int] = None,
+        admin_token: Optional[str] = None,
+    ):
         user = self.auth.user_from_session(session_id)
-        self.admin.require_admin(user["user_id"])
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         now = int(time.time()) if now_ts is None else int(now_ts)
         since = now - 86400
 
@@ -584,27 +591,46 @@ class OmegaClawService:
             "operating_modes": self.admin.current_modes(),
         }
 
-    def set_execution_enabled(self, session_id: str, enabled: bool):
+    def set_execution_enabled(self, session_id: str, enabled: bool, admin_token: Optional[str] = None):
         user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         self.admin.set_execution_enabled(enabled, actor_user_id=user["user_id"])
         return {"execution_enabled": self.admin.execution_enabled()}
 
-    def set_signals_only_mode(self, session_id: str, enabled: bool):
+    def set_signals_only_mode(self, session_id: str, enabled: bool, admin_token: Optional[str] = None):
         user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         self.admin.set_signals_only_mode(enabled, actor_user_id=user["user_id"])
         return self.admin.current_modes()
 
-    def set_queue_paused_mode(self, session_id: str, enabled: bool):
+    def set_queue_paused_mode(self, session_id: str, enabled: bool, admin_token: Optional[str] = None):
         user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         self.admin.set_queue_paused_mode(enabled, actor_user_id=user["user_id"])
         return self.admin.current_modes()
 
-    def set_adapter_isolation(self, session_id: str, venue_key: str, enabled: bool):
+    def set_adapter_isolation(
+        self,
+        session_id: str,
+        venue_key: str,
+        enabled: bool,
+        admin_token: Optional[str] = None,
+    ):
         user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         self.admin.set_adapter_isolated(venue_key=venue_key, enabled=enabled, actor_user_id=user["user_id"])
         return self.admin.current_modes()
 
     def operating_modes(self):
+        return self.admin.current_modes()
+
+    def require_admin_from_session(self, session_id: str, admin_token: Optional[str] = None):
+        user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
+        return user
+
+    def operating_modes_from_session(self, session_id: str, admin_token: Optional[str] = None):
+        self.require_admin_from_session(session_id=session_id, admin_token=admin_token)
         return self.admin.current_modes()
 
     def register_evm_adapter_from_session(
@@ -614,9 +640,10 @@ class OmegaClawService:
         collateral_symbol: str = "USDC",
         default_slippage_bps: int = 50,
         enabled: bool = True,
+        admin_token: Optional[str] = None,
     ):
         user = self.auth.user_from_session(session_id)
-        self.admin.require_admin(user["user_id"])
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         return self.register_evm_perp_adapter(
             protocol=protocol,
             collateral_symbol=collateral_symbol,
@@ -632,9 +659,10 @@ class OmegaClawService:
         tier: str,
         policy: Dict,
         enabled: bool = True,
+        admin_token: Optional[str] = None,
     ):
         user = self.auth.user_from_session(session_id)
-        self.admin.require_admin(user["user_id"])
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         return self.risk.upsert_preset(
             preset_id=preset_id,
             name=name,
@@ -643,27 +671,46 @@ class OmegaClawService:
             enabled=enabled,
         )
 
-    def assign_risk_preset_from_session(self, session_id: str, target_user_id: str, preset_id: str):
+    def assign_risk_preset_from_session(
+        self,
+        session_id: str,
+        target_user_id: str,
+        preset_id: str,
+        admin_token: Optional[str] = None,
+    ):
         user = self.auth.user_from_session(session_id)
-        self.admin.require_admin(user["user_id"])
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         return self.risk.assign_preset_to_user(
             user_id=target_user_id,
             preset_id=preset_id,
             assigned_by=user["user_id"],
         )
 
-    def list_risk_presets_from_session(self, session_id: str, enabled_only: bool = False):
+    def list_risk_presets_from_session(
+        self,
+        session_id: str,
+        enabled_only: bool = False,
+        admin_token: Optional[str] = None,
+    ):
         user = self.auth.user_from_session(session_id)
-        self.admin.require_admin(user["user_id"])
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         return self.risk.list_presets(enabled_only=enabled_only)
 
-    def disable_venue(self, session_id: str, venue_key: str, enabled: bool):
+    def disable_venue(self, session_id: str, venue_key: str, enabled: bool, admin_token: Optional[str] = None):
         user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         self.admin.set_venue_enabled(venue_key.lower(), enabled, actor_user_id=user["user_id"])
         return {"venue_key": venue_key.lower(), "enabled": enabled}
 
-    def disable_strategy(self, session_id: str, strategy_id: str, enabled: bool):
+    def disable_strategy(
+        self,
+        session_id: str,
+        strategy_id: str,
+        enabled: bool,
+        admin_token: Optional[str] = None,
+    ):
         user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
         self.admin.set_strategy_enabled(strategy_id, enabled, actor_user_id=user["user_id"])
         return {"strategy_id": strategy_id, "enabled": enabled}
 
@@ -679,6 +726,18 @@ class OmegaClawService:
             "execution_enabled": self.admin.execution_enabled(),
             "operating_modes": self.admin.current_modes(),
         }
+
+    def _require_admin_token(self, admin_token: Optional[str]):
+        expected = str(self.config.admin_shared_secret or "").strip()
+        if not expected:
+            return
+        provided = str(admin_token or "").strip()
+        if provided != expected:
+            raise DomainError("admin_auth_failed", "admin shared secret is required", 401)
+
+    def _require_admin_guard(self, user_id: str, admin_token: Optional[str] = None):
+        self.admin.require_admin(user_id)
+        self._require_admin_token(admin_token)
 
     def typed_response(self, fn: Callable, *args, **kwargs):
         trace_id = kwargs.get("trace_id") or uuid.uuid4().hex

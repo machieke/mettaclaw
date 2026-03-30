@@ -609,6 +609,66 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertGreaterEqual(data["execution_intents_24h"], 1)
         self.assertGreaterEqual(data["attempts_executed_24h"], 1)
 
+    def test_admin_shared_secret_hardening(self):
+        self.app.close()
+        service = OmegaClawService(
+            AppConfig(
+                database_path=":memory:",
+                session_ttl_seconds=3600,
+                challenge_ttl_seconds=300,
+                default_subscription_days=30,
+                entitlement_grace_seconds=3600,
+                execution_intent_ttl_seconds=120,
+                execution_intent_rate_limit_count=20,
+                execution_intent_rate_limit_window_seconds=60,
+                execution_enqueue_rate_limit_count=30,
+                execution_enqueue_rate_limit_window_seconds=60,
+                admin_shared_secret="secret-ops",
+            )
+        )
+        self.app = OmegaApiApp(service=service)
+
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x0000000000000000000000000000000000000014"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "4" * 64,
+                "event_type": "purchase",
+            },
+        )
+
+        status, denied = self._post(
+            "/admin/grant",
+            {"session_id": admin_session, "role": "owner"},
+        )
+        self.assertEqual(401, status)
+        self.assertEqual("admin_auth_failed", denied["error"])
+
+        status, granted = self._post(
+            "/admin/grant",
+            {"session_id": admin_session, "role": "owner", "admin_token": "secret-ops"},
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(granted["ok"])
+
+        status, blocked, _ = self._get("/admin/modes?session_id={}".format(admin_session))
+        self.assertEqual(401, status)
+        self.assertEqual("admin_auth_failed", blocked["error"])
+
+        status, allowed, _ = self._get(
+            "/admin/modes?session_id={}&admin_token=secret-ops".format(admin_session)
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(allowed["ok"])
+
     def test_operating_modes_api_flow(self):
         status, admin = self._post(
             "/wallet/connect",

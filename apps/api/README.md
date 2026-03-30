@@ -48,3 +48,4 @@ Execution hardening options (env):
 - OMEGACLAW_EXECUTION_INTENT_RATE_LIMIT_WINDOW_SECONDS (default 60)
 - OMEGACLAW_EXECUTION_ENQUEUE_RATE_LIMIT_COUNT (default 30)
 - OMEGACLAW_EXECUTION_ENQUEUE_RATE_LIMIT_WINDOW_SECONDS (default 60)
+- OMEGACLAW_ADMIN_SHARED_SECRET (optional; when set, admin endpoints require `admin_token`)
