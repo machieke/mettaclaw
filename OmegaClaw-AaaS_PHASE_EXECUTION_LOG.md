@@ -87,4 +87,5 @@
 - Added rate limit tests across service, worker, and API (`tests/test_rate_limit.py`, `tests/test_omegaclaw_api_app.py`).
 - Added optional admin shared-secret hardening for privileged APIs (`OMEGACLAW_ADMIN_SHARED_SECRET`).
 - Added admin maintenance cleanup endpoint for stale idempotency/rate-limit/dead-letter rows.
+- Added explicit staged rollout runbook for production promotion gates and abort criteria (`docs/runbooks/staged-rollout-plan.md`).
 - Added architecture notes and runbooks under `docs/architecture` and `docs/runbooks`.

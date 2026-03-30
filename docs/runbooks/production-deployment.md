@@ -1,5 +1,7 @@
 # Production Deployment
 
+Use this checklist together with `docs/runbooks/staged-rollout-plan.md`.
+
 1. Apply migrations during maintenance window.
 2. Deploy application version with execution kill switch default enabled status reviewed.
 3. Register approved adapters and venue flags.
