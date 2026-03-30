@@ -29,6 +29,8 @@ Available endpoints:
 - POST /admin/modes/queue-pause
 - POST /admin/modes/adapter-isolation
 - GET /admin/modes?session_id=...
+- POST /admin/subscription-plans/upsert
+- GET /admin/subscription-plans?session_id=...
 - POST /admin/risk-presets/upsert
 - POST /admin/risk-presets/assign
 - GET /admin/risk-presets?session_id=...&enabled_only=true|false

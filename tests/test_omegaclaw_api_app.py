@@ -492,6 +492,48 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertTrue(active["ok"])
         self.assertEqual("safe-pro-api", active["data"]["preset_id"])
 
+    def test_admin_subscription_plan_management_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x0000000000000000000000000000000000000011"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "1" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        status, plan = self._post(
+            "/admin/subscription-plans/upsert",
+            {
+                "session_id": admin_session,
+                "plan_id": "pro-weekly",
+                "name": "Pro Weekly",
+                "tier": "pro",
+                "price_asi": "120",
+                "period_days": 7,
+                "signal_delay_seconds": 0,
+                "features": ["signal_feed", "realtime_signals", "execution_assist"],
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(plan["ok"])
+        self.assertEqual("pro-weekly", plan["data"]["plan_id"])
+
+        status, plans, _ = self._get("/admin/subscription-plans?session_id={}".format(admin_session))
+        self.assertEqual(200, status)
+        self.assertTrue(plans["ok"])
+        plan_ids = {item["plan_id"] for item in plans["data"]}
+        self.assertIn("pro-weekly", plan_ids)
+
     def test_operating_modes_api_flow(self):
         status, admin = self._post(
             "/wallet/connect",

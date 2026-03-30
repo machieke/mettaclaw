@@ -482,6 +482,48 @@ class OmegaClawService:
         self.admin.grant_admin(user["user_id"], role=role)
         return {"user_id": user["user_id"], "role": role}
 
+    def upsert_subscription_plan_from_session(
+        self,
+        session_id: str,
+        plan_id: str,
+        name: str,
+        tier: str,
+        price_asi: str,
+        period_days: int,
+        signal_delay_seconds: int,
+        features: Optional[list] = None,
+        trace_id: str = "",
+    ):
+        user = self.auth.user_from_session(session_id)
+        self.admin.require_admin(user["user_id"])
+        pid = str(plan_id).strip().lower()
+        feature_list = sorted({str(x).strip() for x in (features or []) if str(x).strip()})
+        self.subscriptions.upsert_plan(
+            plan_id=pid,
+            name=str(name).strip(),
+            tier=str(tier).strip().lower(),
+            price_asi=str(price_asi).strip(),
+            period_days=int(period_days),
+            signal_delay_seconds=int(signal_delay_seconds),
+            features=feature_list,
+        )
+        self.audit.write(
+            "admin.subscription_plan_upserted",
+            user["user_id"],
+            trace_id,
+            {"plan_id": pid, "tier": str(tier).strip().lower()},
+        )
+        plans = self.subscriptions.list_plans()
+        for row in plans:
+            if row["plan_id"] == pid:
+                return row
+        return {"plan_id": pid}
+
+    def list_subscription_plans_from_session(self, session_id: str):
+        user = self.auth.user_from_session(session_id)
+        self.admin.require_admin(user["user_id"])
+        return self.subscriptions.list_plans()
+
     def set_execution_enabled(self, session_id: str, enabled: bool):
         user = self.auth.user_from_session(session_id)
         self.admin.set_execution_enabled(enabled, actor_user_id=user["user_id"])

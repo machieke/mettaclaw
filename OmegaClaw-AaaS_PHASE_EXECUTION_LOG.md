@@ -72,6 +72,7 @@
   - signals-only mode
   - queue-paused mode
   - per-adapter isolation mode
+- Added admin subscription plan management endpoints (upsert/list) without redeploy (`apps/api/server.py`, `subscriptions.py`).
 
 ### Phase 10 — Hardening and Release Prep
 - Added end-to-end and phase-focused tests (`tests/test_omegaclaw_aaas.py`).

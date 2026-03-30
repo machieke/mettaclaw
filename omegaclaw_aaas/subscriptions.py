@@ -69,6 +69,29 @@ class SubscriptionService:
                 ),
             )
 
+    def list_plans(self):
+        rows = self.db.query_all(
+            """
+            SELECT *
+            FROM subscription_plans
+            ORDER BY tier ASC, period_days ASC, plan_id ASC
+            """
+        )
+        return [
+            {
+                "plan_id": row["plan_id"],
+                "name": row["name"],
+                "tier": row["tier"],
+                "price_asi": row["price_asi"],
+                "period_days": int(row["period_days"]),
+                "signal_delay_seconds": int(row["signal_delay_seconds"]),
+                "features": json.loads(row["features_json"]),
+                "created_at": int(row["created_at"]),
+                "updated_at": int(row["updated_at"]),
+            }
+            for row in rows
+        ]
+
     def bootstrap_default_plans(self):
         self.upsert_plan(
             "basic-monthly",
