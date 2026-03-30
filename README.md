@@ -175,6 +175,7 @@ This repository now also includes a Python implementation of the OmegaClaw AaaS 
 - runnable execution queue worker: `apps/worker/execution_worker.py`
 - subscription contract artifacts: `contracts/`
 - replay script for subscription events: `scripts/replay_subscription_events.py`
+- replay script for audit trace lineage: `scripts/replay_trace_lineage.py`
 - phase execution log: `OmegaClaw-AaaS_PHASE_EXECUTION_LOG.md`
 
 Run:
