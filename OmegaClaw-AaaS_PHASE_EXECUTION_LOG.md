@@ -90,4 +90,5 @@
 - Added admin security posture endpoint for runtime hardening visibility.
 - Added wallet challenge rate limiting for auth abuse resistance.
 - Added explicit staged rollout runbook for production promotion gates and abort criteria (`docs/runbooks/staged-rollout-plan.md`).
+- Added secrets handling audit runbook for release gates and rotation workflow (`docs/runbooks/secrets-handling-audit.md`).
 - Added architecture notes and runbooks under `docs/architecture` and `docs/runbooks`.

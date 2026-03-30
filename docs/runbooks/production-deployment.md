@@ -1,6 +1,8 @@
 # Production Deployment
 
-Use this checklist together with `docs/runbooks/staged-rollout-plan.md`.
+Use this checklist together with:
+- `docs/runbooks/staged-rollout-plan.md`
+- `docs/runbooks/secrets-handling-audit.md`
 
 1. Apply migrations during maintenance window.
 2. Deploy application version with execution kill switch default enabled status reviewed.
