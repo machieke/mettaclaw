@@ -327,6 +327,24 @@ MIGRATIONS = (
             ON user_risk_assignments(user_id, active, updated_at);
         """,
     ),
+    (
+        "0005_idempotency_keys",
+        """
+        CREATE TABLE IF NOT EXISTS idempotency_keys (
+            operation TEXT NOT NULL,
+            owner_id TEXT NOT NULL,
+            idempotency_key TEXT NOT NULL,
+            request_hash TEXT NOT NULL,
+            response_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (operation, owner_id, idempotency_key)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_idempotency_updated
+            ON idempotency_keys(updated_at, operation);
+        """,
+    ),
 )
 
 

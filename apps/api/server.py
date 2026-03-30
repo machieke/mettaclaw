@@ -159,6 +159,7 @@ class OmegaApiApp:
             notional_wei=str(payload.get("notional_wei", "0")).strip(),
             leverage_x=int(payload.get("leverage_x", 1)),
             side=payload.get("side"),
+            idempotency_key=payload.get("idempotency_key"),
         )
 
     def _execution_execute(self, payload: Dict[str, Any]):
@@ -174,6 +175,7 @@ class OmegaApiApp:
             intent_id=str(payload.get("intent_id", "")).strip(),
             approved=bool(payload.get("approved", True)),
             max_attempts=int(payload.get("max_attempts", 3)),
+            idempotency_key=payload.get("idempotency_key"),
         )
 
     def _execution_history(self, query: Dict[str, Any]):

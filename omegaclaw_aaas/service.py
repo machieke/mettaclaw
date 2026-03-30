@@ -1,7 +1,7 @@
 import os
 import time
 import uuid
-from typing import Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from .adapters import AdapterRegistry
 from .adapters.evm_perp import EvmPerpAdapter
@@ -12,6 +12,7 @@ from .auth import AuthService
 from .config import AppConfig
 from .db import Database
 from .execution import ExecutionService
+from .idempotency import IdempotencyStore
 from .market_data import MarketDataService
 from .responses import error, ok
 from .risk import RiskEngine
@@ -35,6 +36,7 @@ class OmegaClawService:
         self.adapters = AdapterRegistry()
         self.risk = RiskEngine(self.db, self.audit)
         self.admin = AdminService(self.db, self.audit)
+        self.idempotency = IdempotencyStore(self.db)
         self.execution = ExecutionService(
             self.db,
             self.config,
@@ -179,17 +181,32 @@ class OmegaClawService:
         notional_wei: str,
         leverage_x: int,
         side: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
         trace_id: str = "",
     ):
         user = self.auth.user_from_session(session_id)
-        return self.execution.create_intent(
-            user_id=user["user_id"],
-            signal_id=signal_id,
-            venue_key=venue_key,
-            notional_wei=notional_wei,
-            leverage_x=int(leverage_x),
-            side=side,
-            trace_id=trace_id,
+        payload: Dict[str, Any] = {
+            "signal_id": str(signal_id).strip(),
+            "venue_key": str(venue_key).strip().lower(),
+            "notional_wei": str(notional_wei).strip(),
+            "leverage_x": int(leverage_x),
+            "side": str(side).strip().lower() if side is not None else "",
+        }
+
+        return self.idempotency.execute(
+            operation="execution.intent.create",
+            owner_id=user["user_id"],
+            idempotency_key=idempotency_key,
+            request_payload=payload,
+            producer=lambda: self.execution.create_intent(
+                user_id=user["user_id"],
+                signal_id=payload["signal_id"],
+                venue_key=payload["venue_key"],
+                notional_wei=payload["notional_wei"],
+                leverage_x=payload["leverage_x"],
+                side=payload["side"] or None,
+                trace_id=trace_id,
+            ),
         )
 
     def execute_intent(self, session_id: str, intent_id: str, approved: bool = True, trace_id: str = ""):

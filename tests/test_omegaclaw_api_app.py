@@ -225,6 +225,100 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertTrue(auto["ok"])
         self.assertGreaterEqual(auto["data"]["queued_jobs"], 1)
 
+    def test_idempotency_keys_for_intent_and_enqueue(self):
+        status, wallet = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x00000000000000000000000000000000000000de"},
+        )
+        self.assertEqual(200, status)
+        session_id = wallet["data"]["session"]["session_id"]
+        wallet_address = wallet["data"]["session"]["wallet_address"]
+
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": wallet_address,
+                "plan_id": "pro-monthly",
+                "tx_hash": "0x" + "d" * 64,
+                "event_type": "purchase",
+            },
+        )
+
+        self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 100, "timestamp": 7100},
+        )
+        status, signal1 = self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 102, "timestamp": 7101},
+        )
+        self.assertEqual(200, status)
+        signal_1_id = signal1["data"]["signal_id"]
+
+        self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 103, "timestamp": 7200},
+        )
+        status, signal2 = self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 105, "timestamp": 7201},
+        )
+        self.assertEqual(200, status)
+        signal_2_id = signal2["data"]["signal_id"]
+
+        payload = {
+            "session_id": session_id,
+            "signal_id": signal_1_id,
+            "venue_key": "mock_perp",
+            "notional_wei": "1000000000000000000",
+            "leverage_x": 2,
+            "idempotency_key": "api-intent-idem-1",
+        }
+        status, first_intent = self._post("/execution/intents", payload)
+        self.assertEqual(200, status)
+        status, second_intent = self._post("/execution/intents", payload)
+        self.assertEqual(200, status)
+        self.assertEqual(first_intent["data"]["intent_id"], second_intent["data"]["intent_id"])
+
+        conflict_payload = dict(payload)
+        conflict_payload["notional_wei"] = "2000000000000000000"
+        status, conflict = self._post("/execution/intents", conflict_payload)
+        self.assertEqual(409, status)
+        self.assertEqual("idempotency_conflict", conflict["error"])
+
+        intent_1_id = first_intent["data"]["intent_id"]
+        status, intent_2 = self._post(
+            "/execution/intents",
+            {
+                "session_id": session_id,
+                "signal_id": signal_2_id,
+                "venue_key": "mock_perp",
+                "notional_wei": "1000000000000000000",
+                "leverage_x": 2,
+            },
+        )
+        self.assertEqual(200, status)
+        intent_2_id = intent_2["data"]["intent_id"]
+
+        enqueue_payload = {
+            "session_id": session_id,
+            "intent_id": intent_1_id,
+            "approved": True,
+            "max_attempts": 3,
+            "idempotency_key": "api-enqueue-idem-1",
+        }
+        status, first_job = self._post("/execution/enqueue", enqueue_payload)
+        self.assertEqual(200, status)
+        status, second_job = self._post("/execution/enqueue", enqueue_payload)
+        self.assertEqual(200, status)
+        self.assertEqual(first_job["data"]["job_id"], second_job["data"]["job_id"])
+
+        enqueue_conflict = dict(enqueue_payload)
+        enqueue_conflict["intent_id"] = intent_2_id
+        status, enqueue_conflict_out = self._post("/execution/enqueue", enqueue_conflict)
+        self.assertEqual(409, status)
+        self.assertEqual("idempotency_conflict", enqueue_conflict_out["error"])
+
     def test_risk_preset_api_flow(self):
         status, admin = self._post(
             "/wallet/connect",

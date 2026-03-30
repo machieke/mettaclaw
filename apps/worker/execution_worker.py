@@ -30,31 +30,51 @@ class ExecutionQueueWorker:
         intent_id: str,
         approved: bool = True,
         max_attempts: int = 3,
+        idempotency_key: Optional[str] = None,
         now_ts: Optional[int] = None,
     ):
         now = int(time.time()) if now_ts is None else int(now_ts)
-        job_id = uuid.uuid4().hex
-        self.service.db.execute(
-            """
-            INSERT INTO execution_jobs(
-                job_id,session_id,intent_id,approved,status,attempts,max_attempts,next_run_at,last_error,created_at,updated_at
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
-            """,
-            (
-                job_id,
-                str(session_id).strip(),
-                str(intent_id).strip(),
-                1 if approved else 0,
-                "pending",
-                0,
-                max(1, int(max_attempts)),
-                now,
-                "",
-                now,
-                now,
-            ),
+        session_id_norm = str(session_id).strip()
+        intent_id_norm = str(intent_id).strip()
+        approved_flag = bool(approved)
+        attempts_limit = max(1, int(max_attempts))
+
+        def _create_job():
+            job_id = uuid.uuid4().hex
+            self.service.db.execute(
+                """
+                INSERT INTO execution_jobs(
+                    job_id,session_id,intent_id,approved,status,attempts,max_attempts,next_run_at,last_error,created_at,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    job_id,
+                    session_id_norm,
+                    intent_id_norm,
+                    1 if approved_flag else 0,
+                    "pending",
+                    0,
+                    attempts_limit,
+                    now,
+                    "",
+                    now,
+                    now,
+                ),
+            )
+            return self.get_job(job_id)
+
+        return self.service.idempotency.execute(
+            operation="execution.job.enqueue",
+            owner_id=session_id_norm,
+            idempotency_key=idempotency_key,
+            request_payload={
+                "intent_id": intent_id_norm,
+                "approved": approved_flag,
+                "max_attempts": attempts_limit,
+            },
+            producer=_create_job,
+            now_ts=now,
         )
-        return self.get_job(job_id)
 
     def get_job(self, job_id: str):
         row = self.service.db.query_one("SELECT * FROM execution_jobs WHERE job_id = ?", (job_id,))
