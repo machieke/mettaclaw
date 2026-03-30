@@ -1,0 +1,244 @@
+import argparse
+import json
+import sys
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from omegaclaw_aaas.errors import DomainError
+from omegaclaw_aaas.service import OmegaClawService
+
+
+class OmegaApiApp:
+    def __init__(self, service: Optional[OmegaClawService] = None):
+        self.service = service or OmegaClawService()
+        self.service.bootstrap()
+        self.web_index = ROOT / "apps" / "web" / "index.html"
+
+    def close(self):
+        self.service.close()
+
+    def dispatch(self, method: str, target: str, body: bytes = b"") -> Tuple[int, str, bytes]:
+        parsed = urlparse(target)
+        path = parsed.path
+        query = parse_qs(parsed.query)
+
+        if method == "GET" and path == "/":
+            return self._serve_index()
+        if method == "GET" and path == "/health":
+            return self._json(HTTPStatus.OK, {"ok": True, "status": "healthy"})
+        if method == "GET" and path == "/status":
+            return self._json(HTTPStatus.OK, {"ok": True, "data": self.service.status()})
+        if method == "GET" and path == "/signals/feed":
+            return self._signals_feed(query)
+        if method == "GET" and path == "/execution/history":
+            return self._execution_history(query)
+
+        if method != "POST":
+            return self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not_found"})
+
+        try:
+            payload = json.loads(body.decode("utf-8") or "{}")
+            if not isinstance(payload, dict):
+                raise ValueError("payload must be object")
+        except Exception:
+            return self._json(
+                HTTPStatus.BAD_REQUEST,
+                {"ok": False, "error": "invalid_json", "message": "request body must be valid JSON object"},
+            )
+
+        route_map = {
+            "/wallet/connect": self._wallet_connect,
+            "/subscription/record": self._subscription_record,
+            "/signals/ingest": self._signal_ingest,
+            "/execution/intents": self._execution_intent_create,
+            "/execution/execute": self._execution_execute,
+            "/admin/grant": self._admin_grant,
+            "/admin/execution-toggle": self._admin_execution_toggle,
+        }
+        handler = route_map.get(path)
+        if not handler:
+            return self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not_found"})
+
+        try:
+            out = handler(payload)
+            return self._json(HTTPStatus.OK, {"ok": True, "data": out})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+        except Exception as exc:
+            return self._json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"ok": False, "error": "internal_error", "message": str(exc)},
+            )
+
+    def _wallet_connect(self, payload: Dict[str, Any]):
+        wallet = str(payload.get("wallet_address", "")).strip()
+        return self.service.connect_wallet(wallet)
+
+    def _subscription_record(self, payload: Dict[str, Any]):
+        return self.service.record_subscription(
+            wallet_address=str(payload.get("wallet_address", "")).strip().lower(),
+            plan_id=str(payload.get("plan_id", "")).strip(),
+            tx_hash=str(payload.get("tx_hash", "")).strip(),
+            event_type=str(payload.get("event_type", "purchase")).strip().lower(),
+            timestamp=payload.get("timestamp"),
+        )
+
+    def _signal_ingest(self, payload: Dict[str, Any]):
+        return self.service.ingest_and_generate_signal(
+            venue=str(payload.get("venue", "mock_perp")).strip().lower(),
+            instrument=str(payload.get("instrument", "")).strip().upper(),
+            price=float(payload.get("price", 0.0)),
+            timestamp=payload.get("timestamp"),
+        )
+
+    def _signals_feed(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        now_ts_raw = (query.get("now_ts") or [""])[0]
+        limit_raw = (query.get("limit") or ["50"])[0]
+        now_ts = int(now_ts_raw) if str(now_ts_raw).strip() else None
+        limit = int(limit_raw)
+        try:
+            feed = self.service.signal_feed(session_id=session_id, now_ts=now_ts, limit=limit)
+            return self._json(HTTPStatus.OK, {"ok": True, "data": feed})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _execution_intent_create(self, payload: Dict[str, Any]):
+        return self.service.create_execution_intent(
+            session_id=str(payload.get("session_id", "")).strip(),
+            signal_id=str(payload.get("signal_id", "")).strip(),
+            venue_key=str(payload.get("venue_key", "mock_perp")).strip().lower(),
+            notional_wei=str(payload.get("notional_wei", "0")).strip(),
+            leverage_x=int(payload.get("leverage_x", 1)),
+            side=payload.get("side"),
+        )
+
+    def _execution_execute(self, payload: Dict[str, Any]):
+        return self.service.execute_intent(
+            session_id=str(payload.get("session_id", "")).strip(),
+            intent_id=str(payload.get("intent_id", "")).strip(),
+            approved=bool(payload.get("approved", True)),
+        )
+
+    def _execution_history(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        try:
+            out = self.service.execution_history(session_id)
+            return self._json(HTTPStatus.OK, {"ok": True, "data": out})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _admin_grant(self, payload: Dict[str, Any]):
+        return self.service.grant_admin_from_session(
+            session_id=str(payload.get("session_id", "")).strip(),
+            role=str(payload.get("role", "operator")).strip(),
+        )
+
+    def _admin_execution_toggle(self, payload: Dict[str, Any]):
+        return self.service.set_execution_enabled(
+            session_id=str(payload.get("session_id", "")).strip(),
+            enabled=bool(payload.get("enabled", False)),
+        )
+
+    def _serve_index(self):
+        if not self.web_index.exists():
+            return self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "web_index_missing"})
+        content = self.web_index.read_bytes()
+        return int(HTTPStatus.OK), "text/html; charset=utf-8", content
+
+    @staticmethod
+    def _json(status: int, payload: Dict[str, Any]) -> Tuple[int, str, bytes]:
+        content = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        return int(status), "application/json; charset=utf-8", content
+
+
+class OmegaApiHandler(BaseHTTPRequestHandler):
+    app: Optional[OmegaApiApp] = None
+
+    def _handle(self, method: str):
+        app = self.app
+        if app is None:
+            self.send_response(int(HTTPStatus.INTERNAL_SERVER_ERROR))
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(b'{"ok":false,"error":"app_not_initialized"}')
+            return
+
+        content_length = int(self.headers.get("Content-Length") or "0")
+        body = self.rfile.read(content_length) if content_length else b""
+        status, content_type, payload = app.dispatch(method, self.path, body)
+
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+    def do_GET(self):
+        self._handle("GET")
+
+    def do_POST(self):
+        self._handle("POST")
+
+    def log_message(self, format: str, *args):
+        return
+
+
+def run_server(host: str, port: int):
+    app = OmegaApiApp()
+    OmegaApiHandler.app = app
+    server = ThreadingHTTPServer((host, port), OmegaApiHandler)
+    try:
+        print("OmegaClaw API listening on {}:{}".format(host, port))
+        server.serve_forever()
+    finally:
+        app.close()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Run OmegaClaw AaaS API server")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args()
+    run_server(args.host, args.port)

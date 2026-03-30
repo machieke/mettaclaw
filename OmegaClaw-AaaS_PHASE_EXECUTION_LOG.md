@@ -8,7 +8,7 @@
 - Phase 4: Completed
 - Phase 5: Completed
 - Phase 6: Completed
-- Phase 7: Partial (backend/service surface complete; dedicated web UI not implemented)
+- Phase 7: Completed
 - Phase 8: Completed
 - Phase 9: Completed
 - Phase 10: Completed for current Python service scope
@@ -48,8 +48,10 @@
 - Added explainable allow/deny outcomes with policy IDs and machine codes.
 
 ### Phase 7 — Dashboard/UX
-- Not implemented as a web frontend in this repository.
-- Service façade methods are available for direct API/UI integration (`service.py`).
+- Added runnable API server and dashboard page:
+  - `apps/api/server.py`
+  - `apps/web/index.html`
+- Added wallet connect, subscription, signal generation/feed, and assisted execution controls in the UI.
 
 ### Phase 8 — Auditability and Observability
 - Added append-only audit log with trace lookup (`audit.py`).

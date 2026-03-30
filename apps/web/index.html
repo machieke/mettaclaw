@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>OmegaClaw AaaS Console</title>
+  <style>
+    :root {
+      --bg: #f2f6f8;
+      --panel: #ffffff;
+      --ink: #14212b;
+      --muted: #58717f;
+      --accent: #0e8570;
+      --warn: #9c3b00;
+      --border: #c9d7de;
+      --chip: #e6eff3;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "IBM Plex Sans", "Avenir Next", "Segoe UI", sans-serif;
+      background: radial-gradient(circle at 10% 10%, #dceff5, var(--bg));
+      color: var(--ink);
+    }
+    .wrap {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 20px;
+      display: grid;
+      gap: 14px;
+    }
+    .hero {
+      background: linear-gradient(120deg, #0f6176, #125c47);
+      color: white;
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.15);
+    }
+    .hero h1 { margin: 0 0 6px; font-size: 30px; }
+    .hero p { margin: 0; opacity: 0.94; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    h2 {
+      margin: 0 0 10px;
+      font-size: 16px;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin: 8px 0 4px;
+    }
+    input, select, button {
+      width: 100%;
+      font: inherit;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    button {
+      background: var(--accent);
+      color: white;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    button.secondary {
+      background: #2f5d7a;
+    }
+    button.warn {
+      background: var(--warn);
+    }
+    .status {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+      min-height: 18px;
+      white-space: pre-wrap;
+    }
+    .signals {
+      display: grid;
+      gap: 10px;
+      margin-top: 8px;
+      max-height: 360px;
+      overflow: auto;
+    }
+    .signal {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      background: #fbfeff;
+    }
+    .chip {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+      background: var(--chip);
+      margin-right: 6px;
+    }
+    .small { font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="hero">
+      <h1>OmegaClaw AaaS Console</h1>
+      <p>Signal-first non-custodial control surface with assisted execution. Wallet keys are never stored in this app.</p>
+    </section>
+
+    <div class="grid">
+      <section class="panel">
+        <h2>Wallet</h2>
+        <label for="wallet">Wallet Address</label>
+        <input id="wallet" value="0x00000000000000000000000000000000000000aa" />
+        <button onclick="connectWallet()">Connect Wallet</button>
+        <div class="status" id="walletStatus"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Subscription</h2>
+        <label for="plan">Plan</label>
+        <select id="plan">
+          <option value="basic-monthly">Basic</option>
+          <option value="pro-monthly" selected>Pro</option>
+          <option value="premium-monthly">Premium</option>
+        </select>
+        <button class="secondary" onclick="subscribePlan()">Record Purchase</button>
+        <div class="status" id="subStatus"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Signals</h2>
+        <label for="instrument">Instrument</label>
+        <input id="instrument" value="ETH-USD" />
+        <label for="priceA">Price A</label>
+        <input id="priceA" value="100" />
+        <label for="priceB">Price B</label>
+        <input id="priceB" value="102" />
+        <button class="secondary" onclick="generateSampleSignal()">Generate Sample Signal</button>
+        <button onclick="refreshFeed()">Refresh Feed</button>
+        <div class="status" id="signalStatus"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Execution</h2>
+        <label for="notional">Notional Wei</label>
+        <input id="notional" value="1000000000000000000" />
+        <label for="leverage">Leverage</label>
+        <input id="leverage" value="2" />
+        <button onclick="createIntentFromFirstSignal()">Create Intent (Top Signal)</button>
+        <button class="warn" onclick="executeIntent()">Execute Intent</button>
+        <div class="status" id="execStatus"></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <h2>Signal Feed</h2>
+      <div class="small">Locked features should be enforced server-side by entitlement tier.</div>
+      <div id="signalList" class="signals"></div>
+    </section>
+  </div>
+
+  <script>
+    const state = {
+      sessionId: localStorage.getItem("omega_session") || "",
+      wallet: localStorage.getItem("omega_wallet") || "",
+      intentId: "",
+      signals: []
+    };
+
+    const byId = (id) => document.getElementById(id);
+
+    function setStatus(id, value) {
+      byId(id).textContent = value || "";
+    }
+
+    async function post(path, payload) {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return res.json();
+    }
+
+    async function connectWallet() {
+      const wallet = byId("wallet").value.trim();
+      const result = await post("/wallet/connect", { wallet_address: wallet });
+      if (!result.ok) {
+        setStatus("walletStatus", `Connect failed: ${result.error}`);
+        return;
+      }
+      state.sessionId = result.data.session.session_id;
+      state.wallet = result.data.session.wallet_address;
+      localStorage.setItem("omega_session", state.sessionId);
+      localStorage.setItem("omega_wallet", state.wallet);
+      setStatus("walletStatus", `Connected. Session: ${state.sessionId.slice(0, 12)}...`);
+    }
+
+    async function subscribePlan() {
+      if (!state.sessionId || !state.wallet) {
+        setStatus("subStatus", "Connect wallet first.");
+        return;
+      }
+      const plan = byId("plan").value;
+      const txHash = "0x" + Math.random().toString(16).slice(2).padEnd(64, "0");
+      const result = await post("/subscription/record", {
+        wallet_address: state.wallet,
+        plan_id: plan,
+        tx_hash: txHash,
+        event_type: "purchase"
+      });
+      if (!result.ok) {
+        setStatus("subStatus", `Subscription failed: ${result.error}`);
+        return;
+      }
+      const ent = result.data.entitlement;
+      setStatus("subStatus", `Entitlement active: ${ent.tier} (${ent.status})`);
+    }
+
+    async function generateSampleSignal() {
+      const instrument = byId("instrument").value.trim().toUpperCase();
+      const pA = Number(byId("priceA").value);
+      const pB = Number(byId("priceB").value);
+      const now = Math.floor(Date.now() / 1000);
+
+      await post("/signals/ingest", { venue: "mock_perp", instrument, price: pA, timestamp: now });
+      const result = await post("/signals/ingest", { venue: "mock_perp", instrument, price: pB, timestamp: now + 1 });
+      if (!result.ok) {
+        setStatus("signalStatus", `Signal generation failed: ${result.error}`);
+        return;
+      }
+      if (result.data) {
+        setStatus("signalStatus", `Signal generated: ${result.data.signal_id.slice(0, 12)}...`);
+      } else {
+        setStatus("signalStatus", "Second tick required for first signal.");
+      }
+      await refreshFeed();
+    }
+
+    function renderSignals() {
+      const root = byId("signalList");
+      root.innerHTML = "";
+      if (!state.signals.length) {
+        root.textContent = "No visible signals for current entitlement.";
+        return;
+      }
+      for (const sig of state.signals) {
+        const card = document.createElement("div");
+        card.className = "signal";
+        card.innerHTML = `
+          <div>
+            <span class="chip">${sig.instrument}</span>
+            <span class="chip">${sig.direction}</span>
+            <span class="chip">tier:${sig.subscription_tier_visibility}</span>
+          </div>
+          <div class="small">Confidence ${sig.confidence} | Entry ${sig.entry_reference}</div>
+          <div class="small">Signal ID: ${sig.signal_id}</div>
+        `;
+        root.appendChild(card);
+      }
+    }
+
+    async function refreshFeed() {
+      if (!state.sessionId) {
+        setStatus("signalStatus", "Connect wallet first.");
+        return;
+      }
+      const res = await fetch(`/signals/feed?session_id=${encodeURIComponent(state.sessionId)}&limit=20`);
+      const result = await res.json();
+      if (!result.ok) {
+        setStatus("signalStatus", `Feed error: ${result.error}`);
+        return;
+      }
+      state.signals = result.data.signals || [];
+      setStatus("signalStatus", `Feed loaded: ${state.signals.length} signals (${result.data.tier})`);
+      renderSignals();
+    }
+
+    async function createIntentFromFirstSignal() {
+      if (!state.sessionId) {
+        setStatus("execStatus", "Connect wallet first.");
+        return;
+      }
+      if (!state.signals.length) {
+        setStatus("execStatus", "Load signal feed first.");
+        return;
+      }
+      const signal = state.signals[0];
+      const result = await post("/execution/intents", {
+        session_id: state.sessionId,
+        signal_id: signal.signal_id,
+        venue_key: "mock_perp",
+        notional_wei: byId("notional").value.trim(),
+        leverage_x: Number(byId("leverage").value)
+      });
+      if (!result.ok) {
+        setStatus("execStatus", `Intent failed: ${result.error}`);
+        return;
+      }
+      state.intentId = result.data.intent_id;
+      setStatus("execStatus", `Intent ready: ${state.intentId.slice(0, 12)}...`);
+    }
+
+    async function executeIntent() {
+      if (!state.sessionId || !state.intentId) {
+        setStatus("execStatus", "Create intent first.");
+        return;
+      }
+      const result = await post("/execution/execute", {
+        session_id: state.sessionId,
+        intent_id: state.intentId,
+        approved: true
+      });
+      if (!result.ok) {
+        setStatus("execStatus", `Execution failed: ${result.error}`);
+        return;
+      }
+      setStatus("execStatus", `Execution status: ${result.data.status}`);
+    }
+  </script>
+</body>
+</html>

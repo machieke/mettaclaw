@@ -1,0 +1,119 @@
+import json
+import os
+import sys
+import unittest
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from apps.api.server import OmegaApiApp
+
+
+class OmegaApiAppTest(unittest.TestCase):
+    def setUp(self):
+        self.app = OmegaApiApp()
+
+    def tearDown(self):
+        self.app.close()
+
+    def _post(self, path, payload):
+        status, _, raw = self.app.dispatch("POST", path, json.dumps(payload).encode("utf-8"))
+        return status, json.loads(raw.decode("utf-8"))
+
+    def _get(self, path):
+        status, _, raw = self.app.dispatch("GET", path, b"")
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except Exception:
+            parsed = None
+        return status, parsed, raw
+
+    def test_health_and_root_page(self):
+        status, payload, _ = self._get("/health")
+        self.assertEqual(200, status)
+        self.assertTrue(payload["ok"])
+
+        status, payload, raw = self._get("/")
+        self.assertEqual(200, status)
+        self.assertIsNone(payload)
+        self.assertIn(b"OmegaClaw AaaS Console", raw)
+
+    def test_end_to_end_http_flow(self):
+        status, wallet = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x00000000000000000000000000000000000000bb"},
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(wallet["ok"])
+        session_id = wallet["data"]["session"]["session_id"]
+        wallet_address = wallet["data"]["session"]["wallet_address"]
+
+        status, sub = self._post(
+            "/subscription/record",
+            {
+                "wallet_address": wallet_address,
+                "plan_id": "pro-monthly",
+                "tx_hash": "0x" + "a" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(sub["ok"])
+
+        self._post(
+            "/signals/ingest",
+            {
+                "venue": "mock_perp",
+                "instrument": "ETH-USD",
+                "price": 100,
+                "timestamp": 1000,
+            },
+        )
+        status, signal = self._post(
+            "/signals/ingest",
+            {
+                "venue": "mock_perp",
+                "instrument": "ETH-USD",
+                "price": 102,
+                "timestamp": 1001,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(signal["ok"])
+        signal_id = signal["data"]["signal_id"]
+
+        status, feed, _ = self._get("/signals/feed?session_id={}&limit=5".format(session_id))
+        self.assertEqual(200, status)
+        self.assertTrue(feed["ok"])
+        self.assertGreaterEqual(len(feed["data"]["signals"]), 1)
+
+        status, intent = self._post(
+            "/execution/intents",
+            {
+                "session_id": session_id,
+                "signal_id": signal_id,
+                "venue_key": "mock_perp",
+                "notional_wei": "1000000000000000000",
+                "leverage_x": 2,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(intent["ok"])
+        intent_id = intent["data"]["intent_id"]
+
+        status, executed = self._post(
+            "/execution/execute",
+            {
+                "session_id": session_id,
+                "intent_id": intent_id,
+                "approved": True,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(executed["ok"])
+        self.assertEqual("executed", executed["data"]["status"])
+
+
+if __name__ == "__main__":
+    unittest.main()

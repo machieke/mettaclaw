@@ -163,3 +163,24 @@ Shell output of the actual invocation of the generated MeTTa code:
 System also added it into its Atom Space storage (embedding vector omitted):
 
 <img width="379" height="69" alt="image" src="https://github.com/user-attachments/assets/6aa59deb-33b4-42b9-a535-ae153b4b7a18" />
+
+## OmegaClaw AaaS (Phase Execution)
+
+This repository now also includes a Python implementation of the OmegaClaw AaaS plan:
+
+- core service package: `omegaclaw_aaas/`
+- runnable API server: `apps/api/server.py`
+- minimal dashboard UI: `apps/web/index.html`
+- phase execution log: `OmegaClaw-AaaS_PHASE_EXECUTION_LOG.md`
+
+Run:
+
+```
+python3 apps/api/server.py --host 127.0.0.1 --port 8080
+```
+
+Then open:
+
+```
+http://127.0.0.1:8080/
+```
