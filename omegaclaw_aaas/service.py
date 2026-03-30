@@ -591,6 +591,49 @@ class OmegaClawService:
             "operating_modes": self.admin.current_modes(),
         }
 
+    def cleanup_operational_data_from_session(
+        self,
+        session_id: str,
+        now_ts: Optional[int] = None,
+        retention_days: int = 7,
+        admin_token: Optional[str] = None,
+    ):
+        user = self.auth.user_from_session(session_id)
+        self._require_admin_guard(user["user_id"], admin_token=admin_token)
+
+        now = int(time.time()) if now_ts is None else int(now_ts)
+        days = max(1, int(retention_days))
+        cutoff = now - (days * 86400)
+
+        cur_idempotency = self.db.execute(
+            "DELETE FROM idempotency_keys WHERE updated_at < ?",
+            (cutoff,),
+        )
+        cur_rate = self.db.execute(
+            "DELETE FROM rate_limit_counters WHERE updated_at < ?",
+            (cutoff,),
+        )
+        cur_dead = self.db.execute(
+            "DELETE FROM execution_dead_letters WHERE created_at < ?",
+            (cutoff,),
+        )
+
+        result = {
+            "as_of": now,
+            "retention_days": days,
+            "cutoff_timestamp": cutoff,
+            "deleted_idempotency_keys": int(cur_idempotency.rowcount or 0),
+            "deleted_rate_limit_counters": int(cur_rate.rowcount or 0),
+            "deleted_dead_letters": int(cur_dead.rowcount or 0),
+        }
+        self.audit.write(
+            "admin.maintenance_cleanup",
+            user["user_id"],
+            "",
+            result,
+        )
+        return result
+
     def set_execution_enabled(self, session_id: str, enabled: bool, admin_token: Optional[str] = None):
         user = self.auth.user_from_session(session_id)
         self._require_admin_guard(user["user_id"], admin_token=admin_token)

@@ -86,4 +86,5 @@
 - Added DB-backed rate limiting/abuse controls for execution intent creation and queue enqueue (`omegaclaw_aaas/rate_limit.py`, migration `0006_rate_limit_counters`).
 - Added rate limit tests across service, worker, and API (`tests/test_rate_limit.py`, `tests/test_omegaclaw_api_app.py`).
 - Added optional admin shared-secret hardening for privileged APIs (`OMEGACLAW_ADMIN_SHARED_SECRET`).
+- Added admin maintenance cleanup endpoint for stale idempotency/rate-limit/dead-letter rows.
 - Added architecture notes and runbooks under `docs/architecture` and `docs/runbooks`.

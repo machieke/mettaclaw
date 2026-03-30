@@ -32,6 +32,7 @@ Available endpoints:
 - POST /admin/subscription-plans/upsert
 - GET /admin/subscription-plans?session_id=...
 - GET /admin/observability/summary?session_id=...&now_ts=...
+- POST /admin/maintenance/cleanup
 - POST /admin/risk-presets/upsert
 - POST /admin/risk-presets/assign
 - GET /admin/risk-presets?session_id=...&enabled_only=true|false

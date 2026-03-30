@@ -669,6 +669,114 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertTrue(allowed["ok"])
 
+    def test_admin_maintenance_cleanup_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x0000000000000000000000000000000000000015"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "5" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        db = self.app.service.db
+        db.execute(
+            """
+            INSERT INTO idempotency_keys(operation,owner_id,idempotency_key,request_hash,response_json,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?)
+            """,
+            ("execution.intent.create", "u-old", "k-old", "h-old", "{\"ok\":true}", 100, 100),
+        )
+        db.execute(
+            """
+            INSERT INTO idempotency_keys(operation,owner_id,idempotency_key,request_hash,response_json,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?)
+            """,
+            ("execution.intent.create", "u-new", "k-new", "h-new", "{\"ok\":true}", 990000, 990000),
+        )
+        db.execute(
+            """
+            INSERT INTO rate_limit_counters(scope,actor_id,window_start,count,updated_at)
+            VALUES(?,?,?,?,?)
+            """,
+            ("execution.intent.create", "a-old", 0, 1, 100),
+        )
+        db.execute(
+            """
+            INSERT INTO rate_limit_counters(scope,actor_id,window_start,count,updated_at)
+            VALUES(?,?,?,?,?)
+            """,
+            ("execution.intent.create", "a-new", 0, 1, 990000),
+        )
+        db.execute(
+            """
+            INSERT INTO execution_jobs(
+                job_id,session_id,intent_id,approved,status,attempts,max_attempts,next_run_at,last_error,created_at,updated_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            ("job-old", "s-old", "i-old", 1, "dead", 1, 1, 100, "err", 100, 100),
+        )
+        db.execute(
+            """
+            INSERT INTO execution_jobs(
+                job_id,session_id,intent_id,approved,status,attempts,max_attempts,next_run_at,last_error,created_at,updated_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            ("job-new", "s-new", "i-new", 1, "dead", 1, 1, 990000, "err", 990000, 990000),
+        )
+        db.execute(
+            """
+            INSERT INTO execution_dead_letters(dead_id,job_id,session_id,intent_id,error_message,payload_json,created_at)
+            VALUES(?,?,?,?,?,?,?)
+            """,
+            ("dead-old", "job-old", "s-old", "i-old", "old", "{\"x\":1}", 100),
+        )
+        db.execute(
+            """
+            INSERT INTO execution_dead_letters(dead_id,job_id,session_id,intent_id,error_message,payload_json,created_at)
+            VALUES(?,?,?,?,?,?,?)
+            """,
+            ("dead-new", "job-new", "s-new", "i-new", "new", "{\"x\":1}", 990000),
+        )
+
+        status, cleaned = self._post(
+            "/admin/maintenance/cleanup",
+            {
+                "session_id": admin_session,
+                "now_ts": 1000000,
+                "retention_days": 1,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(cleaned["ok"])
+        self.assertEqual(1, cleaned["data"]["deleted_idempotency_keys"])
+        self.assertEqual(1, cleaned["data"]["deleted_rate_limit_counters"])
+        self.assertEqual(1, cleaned["data"]["deleted_dead_letters"])
+
+        self.assertIsNone(
+            db.query_one(
+                "SELECT 1 FROM idempotency_keys WHERE owner_id = ? AND idempotency_key = ?",
+                ("u-old", "k-old"),
+            )
+        )
+        self.assertIsNotNone(
+            db.query_one(
+                "SELECT 1 FROM idempotency_keys WHERE owner_id = ? AND idempotency_key = ?",
+                ("u-new", "k-new"),
+            )
+        )
+        self.assertIsNone(db.query_one("SELECT 1 FROM execution_dead_letters WHERE dead_id = ?", ("dead-old",)))
+        self.assertIsNotNone(db.query_one("SELECT 1 FROM execution_dead_letters WHERE dead_id = ?", ("dead-new",)))
+
     def test_operating_modes_api_flow(self):
         status, admin = self._post(
             "/wallet/connect",

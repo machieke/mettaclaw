@@ -91,6 +91,7 @@ class OmegaApiApp:
             "/admin/modes/queue-pause": self._admin_mode_queue_pause,
             "/admin/modes/adapter-isolation": self._admin_mode_adapter_isolation,
             "/admin/subscription-plans/upsert": self._admin_subscription_plan_upsert,
+            "/admin/maintenance/cleanup": self._admin_maintenance_cleanup,
             "/admin/risk-presets/upsert": self._admin_risk_preset_upsert,
             "/admin/risk-presets/assign": self._admin_risk_preset_assign,
             "/worker/execution/process": self._worker_execution_process,
@@ -306,6 +307,14 @@ class OmegaApiApp:
             period_days=int(payload.get("period_days", 30)),
             signal_delay_seconds=int(payload.get("signal_delay_seconds", 0)),
             features=payload.get("features") or [],
+            admin_token=self._admin_token_from_payload(payload),
+        )
+
+    def _admin_maintenance_cleanup(self, payload: Dict[str, Any]):
+        return self.service.cleanup_operational_data_from_session(
+            session_id=str(payload.get("session_id", "")).strip(),
+            now_ts=payload.get("now_ts"),
+            retention_days=int(payload.get("retention_days", 7)),
             admin_token=self._admin_token_from_payload(payload),
         )
 
