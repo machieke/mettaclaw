@@ -172,6 +172,7 @@ This repository now also includes a Python implementation of the OmegaClaw AaaS 
 - runnable API server: `apps/api/server.py`
 - minimal dashboard UI: `apps/web/index.html`
 - runnable signal worker: `apps/worker/signal_worker.py`
+- runnable execution queue worker: `apps/worker/execution_worker.py`
 - phase execution log: `OmegaClaw-AaaS_PHASE_EXECUTION_LOG.md`
 
 Run:

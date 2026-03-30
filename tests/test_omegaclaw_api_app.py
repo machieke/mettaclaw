@@ -126,17 +126,28 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertTrue(intent["ok"])
         intent_id = intent["data"]["intent_id"]
 
-        status, executed = self._post(
-            "/execution/execute",
+        status, queued = self._post(
+            "/execution/enqueue",
             {
                 "session_id": session_id,
                 "intent_id": intent_id,
                 "approved": True,
+                "max_attempts": 3,
             },
         )
         self.assertEqual(200, status)
-        self.assertTrue(executed["ok"])
-        self.assertEqual("executed", executed["data"]["status"])
+        self.assertTrue(queued["ok"])
+
+        status, processed = self._post("/worker/execution/process", {"limit": 10})
+        self.assertEqual(200, status)
+        self.assertTrue(processed["ok"])
+        self.assertEqual(1, processed["data"]["succeeded"])
+
+        status, jobs, _ = self._get("/worker/execution/jobs?limit=5")
+        self.assertEqual(200, status)
+        self.assertTrue(jobs["ok"])
+        self.assertGreaterEqual(len(jobs["data"]), 1)
+        self.assertEqual("succeeded", jobs["data"][0]["status"])
 
 
 if __name__ == "__main__":

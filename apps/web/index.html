@@ -161,6 +161,8 @@
         <label for="leverage">Leverage</label>
         <input id="leverage" value="2" />
         <button onclick="createIntentFromFirstSignal()">Create Intent (Top Signal)</button>
+        <button class="secondary" onclick="enqueueIntent()">Enqueue Intent</button>
+        <button class="secondary" onclick="processExecutionQueue()">Process Queue Once</button>
         <button class="warn" onclick="executeIntent()">Execute Intent</button>
         <div class="status" id="execStatus"></div>
       </section>
@@ -357,6 +359,36 @@
         return;
       }
       setStatus("execStatus", `Execution status: ${result.data.status}`);
+    }
+
+    async function enqueueIntent() {
+      if (!state.sessionId || !state.intentId) {
+        setStatus("execStatus", "Create intent first.");
+        return;
+      }
+      const result = await post("/execution/enqueue", {
+        session_id: state.sessionId,
+        intent_id: state.intentId,
+        approved: true,
+        max_attempts: 3
+      });
+      if (!result.ok) {
+        setStatus("execStatus", `Enqueue failed: ${result.error}`);
+        return;
+      }
+      setStatus("execStatus", `Queued job: ${result.data.job_id.slice(0, 12)}...`);
+    }
+
+    async function processExecutionQueue() {
+      const result = await post("/worker/execution/process", { limit: 20 });
+      if (!result.ok) {
+        setStatus("execStatus", `Queue process failed: ${result.error}`);
+        return;
+      }
+      setStatus(
+        "execStatus",
+        `Queue processed. picked=${result.data.picked} succeeded=${result.data.succeeded} failed=${result.data.failed} dead=${result.data.dead}`
+      );
     }
 
     async function grantAdmin() {

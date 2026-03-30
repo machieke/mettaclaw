@@ -240,6 +240,40 @@ MIGRATIONS = (
         CREATE INDEX IF NOT EXISTS idx_audit_trace ON audit_events(trace_id, created_at);
         """,
     ),
+    (
+        "0002_execution_job_queue",
+        """
+        CREATE TABLE IF NOT EXISTS execution_jobs (
+            job_id TEXT PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            intent_id TEXT NOT NULL,
+            approved INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            attempts INTEGER NOT NULL,
+            max_attempts INTEGER NOT NULL,
+            next_run_at INTEGER NOT NULL,
+            last_error TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS execution_dead_letters (
+            dead_id TEXT PRIMARY KEY,
+            job_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            intent_id TEXT NOT NULL,
+            error_message TEXT NOT NULL,
+            payload_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            FOREIGN KEY (job_id) REFERENCES execution_jobs(job_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_execution_jobs_due
+            ON execution_jobs(status, next_run_at, updated_at);
+        CREATE INDEX IF NOT EXISTS idx_execution_dead_letters_job
+            ON execution_dead_letters(job_id, created_at);
+        """,
+    ),
 )
 
 

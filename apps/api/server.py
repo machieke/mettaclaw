@@ -13,15 +13,18 @@ if str(ROOT) not in sys.path:
 
 from omegaclaw_aaas.errors import DomainError
 from omegaclaw_aaas.service import OmegaClawService
+from apps.worker.execution_worker import ExecutionQueueWorker
 
 
 class OmegaApiApp:
     def __init__(self, service: Optional[OmegaClawService] = None):
         self.service = service or OmegaClawService()
         self.service.bootstrap()
+        self.execution_worker = ExecutionQueueWorker(service=self.service)
         self.web_index = ROOT / "apps" / "web" / "index.html"
 
     def close(self):
+        self.execution_worker.close()
         self.service.close()
 
     def dispatch(self, method: str, target: str, body: bytes = b"") -> Tuple[int, str, bytes]:
@@ -39,6 +42,10 @@ class OmegaApiApp:
             return self._signals_feed(query)
         if method == "GET" and path == "/execution/history":
             return self._execution_history(query)
+        if method == "GET" and path == "/worker/execution/jobs":
+            return self._execution_jobs(query)
+        if method == "GET" and path == "/worker/execution/deadletters":
+            return self._execution_deadletters(query)
 
         if method != "POST":
             return self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not_found"})
@@ -59,9 +66,11 @@ class OmegaApiApp:
             "/signals/ingest": self._signal_ingest,
             "/execution/intents": self._execution_intent_create,
             "/execution/execute": self._execution_execute,
+            "/execution/enqueue": self._execution_enqueue,
             "/admin/grant": self._admin_grant,
             "/admin/execution-toggle": self._admin_execution_toggle,
             "/admin/register-evm-adapter": self._admin_register_evm_adapter,
+            "/worker/execution/process": self._worker_execution_process,
         }
         handler = route_map.get(path)
         if not handler:
@@ -144,6 +153,14 @@ class OmegaApiApp:
             approved=bool(payload.get("approved", True)),
         )
 
+    def _execution_enqueue(self, payload: Dict[str, Any]):
+        return self.execution_worker.enqueue(
+            session_id=str(payload.get("session_id", "")).strip(),
+            intent_id=str(payload.get("intent_id", "")).strip(),
+            approved=bool(payload.get("approved", True)),
+            max_attempts=int(payload.get("max_attempts", 3)),
+        )
+
     def _execution_history(self, query: Dict[str, Any]):
         session_id = (query.get("session_id") or [""])[0]
         try:
@@ -180,6 +197,22 @@ class OmegaApiApp:
             default_slippage_bps=int(payload.get("default_slippage_bps", 50)),
             enabled=bool(payload.get("enabled", True)),
         )
+
+    def _worker_execution_process(self, payload: Dict[str, Any]):
+        return self.execution_worker.process_once(
+            now_ts=payload.get("now_ts"),
+            limit=int(payload.get("limit", 20)),
+        )
+
+    def _execution_jobs(self, query: Dict[str, Any]):
+        limit_raw = (query.get("limit") or ["100"])[0]
+        jobs = self.execution_worker.list_jobs(limit=int(limit_raw))
+        return self._json(HTTPStatus.OK, {"ok": True, "data": jobs})
+
+    def _execution_deadletters(self, query: Dict[str, Any]):
+        limit_raw = (query.get("limit") or ["100"])[0]
+        rows = self.execution_worker.dead_letters(limit=int(limit_raw))
+        return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
 
     def _serve_index(self):
         if not self.web_index.exists():

@@ -44,6 +44,7 @@
 ### Phase 5 — Assisted Execution
 - Added execution intent and attempt lifecycle (`execution.py`).
 - Added intent approval and execution submission path with adapter normalization.
+- Added queue-based execution worker with retries and dead-letter handling (`apps/worker/execution_worker.py`).
 
 ### Phase 6 — Risk Engine v1
 - Added centralized deterministic risk policies and evaluator (`risk.py`).
@@ -64,5 +65,5 @@
 
 ### Phase 10 — Hardening and Release Prep
 - Added end-to-end and phase-focused tests (`tests/test_omegaclaw_aaas.py`).
-- Added API and worker tests (`tests/test_omegaclaw_api_app.py`, `tests/test_signal_worker.py`).
+- Added API and worker tests (`tests/test_omegaclaw_api_app.py`, `tests/test_signal_worker.py`, `tests/test_execution_worker.py`).
 - Added architecture notes and runbooks under `docs/architecture` and `docs/runbooks`.
