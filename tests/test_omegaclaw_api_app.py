@@ -61,6 +61,30 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertEqual(200, status)
         self.assertTrue(sub["ok"])
 
+        status, grant = self._post(
+            "/admin/grant",
+            {
+                "session_id": session_id,
+                "role": "owner",
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(grant["ok"])
+
+        status, reg = self._post(
+            "/admin/register-evm-adapter",
+            {
+                "session_id": session_id,
+                "protocol": "gmx",
+                "collateral_symbol": "USDC",
+                "default_slippage_bps": 50,
+                "enabled": True,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(reg["ok"])
+        self.assertEqual("evm_perp", reg["data"]["venue_key"])
+
         self._post(
             "/signals/ingest",
             {

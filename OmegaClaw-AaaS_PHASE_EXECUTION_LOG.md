@@ -29,6 +29,7 @@
 - Implemented normalized market data ingestion (`market_data.py`).
 - Implemented baseline strategy engine with versioning (`strategy.py`).
 - Implemented signal persistence and query/feed APIs (`signals.py`).
+- Added runnable signal worker for automated cycle execution (`apps/worker/signal_worker.py`).
 
 ### Phase 3 — Tiered Gating
 - Added tier matrix and feature/latency gating (`tier_gating.py`).
@@ -63,4 +64,5 @@
 
 ### Phase 10 — Hardening and Release Prep
 - Added end-to-end and phase-focused tests (`tests/test_omegaclaw_aaas.py`).
+- Added API and worker tests (`tests/test_omegaclaw_api_app.py`, `tests/test_signal_worker.py`).
 - Added architecture notes and runbooks under `docs/architecture` and `docs/runbooks`.

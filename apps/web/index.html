@@ -164,6 +164,33 @@
         <button class="warn" onclick="executeIntent()">Execute Intent</button>
         <div class="status" id="execStatus"></div>
       </section>
+
+      <section class="panel">
+        <h2>Admin</h2>
+        <label for="adminRole">Role</label>
+        <select id="adminRole">
+          <option value="operator">operator</option>
+          <option value="owner" selected>owner</option>
+        </select>
+        <button class="secondary" onclick="grantAdmin()">Grant Admin (Current Session)</button>
+
+        <label for="execEnabled">Execution Switch</label>
+        <select id="execEnabled">
+          <option value="true">enabled</option>
+          <option value="false">disabled</option>
+        </select>
+        <button class="warn" onclick="setExecutionSwitch()">Set Execution Switch</button>
+
+        <label for="evmProtocol">EVM Protocol</label>
+        <select id="evmProtocol">
+          <option value="gmx">gmx</option>
+          <option value="gains">gains</option>
+          <option value="hyperliquid">hyperliquid</option>
+          <option value="aster">aster</option>
+        </select>
+        <button class="secondary" onclick="registerEvmAdapter()">Register EVM Adapter</button>
+        <div class="status" id="adminStatus"></div>
+      </section>
     </div>
 
     <section class="panel">
@@ -330,6 +357,58 @@
         return;
       }
       setStatus("execStatus", `Execution status: ${result.data.status}`);
+    }
+
+    async function grantAdmin() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const result = await post("/admin/grant", {
+        session_id: state.sessionId,
+        role: byId("adminRole").value
+      });
+      if (!result.ok) {
+        setStatus("adminStatus", `Grant failed: ${result.error}`);
+        return;
+      }
+      setStatus("adminStatus", `Admin role granted: ${result.data.role}`);
+    }
+
+    async function setExecutionSwitch() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const enabled = byId("execEnabled").value === "true";
+      const result = await post("/admin/execution-toggle", {
+        session_id: state.sessionId,
+        enabled
+      });
+      if (!result.ok) {
+        setStatus("adminStatus", `Toggle failed: ${result.error}`);
+        return;
+      }
+      setStatus("adminStatus", `Execution enabled: ${result.data.execution_enabled}`);
+    }
+
+    async function registerEvmAdapter() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const result = await post("/admin/register-evm-adapter", {
+        session_id: state.sessionId,
+        protocol: byId("evmProtocol").value,
+        collateral_symbol: "USDC",
+        default_slippage_bps: 50,
+        enabled: true
+      });
+      if (!result.ok) {
+        setStatus("adminStatus", `Adapter registration failed: ${result.error}`);
+        return;
+      }
+      setStatus("adminStatus", `Adapter ready: ${result.data.venue_key} (${result.data.protocol})`);
     }
   </script>
 </body>
