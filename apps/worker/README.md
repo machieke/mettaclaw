@@ -15,3 +15,8 @@ python3 apps/worker/signal_worker.py --markets mock_perp:ETH-USD,mock_perp:BTC-U
 Execution queue worker:
 
 python3 apps/worker/execution_worker.py --interval-seconds 3 --limit 20 --retry-delay-seconds 5
+
+The execution worker also supports policy-driven auto-enqueue:
+- store policy rows in `auto_execution_policies`
+- run auto-queue through API endpoint `/automation/run-auto-enqueue`
+- process queued jobs through `/worker/execution/process`

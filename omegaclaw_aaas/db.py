@@ -274,6 +274,29 @@ MIGRATIONS = (
             ON execution_dead_letters(job_id, created_at);
         """,
     ),
+    (
+        "0003_auto_execution_policies",
+        """
+        CREATE TABLE IF NOT EXISTS auto_execution_policies (
+            policy_id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            enabled INTEGER NOT NULL,
+            min_confidence REAL NOT NULL,
+            allowed_tiers_json TEXT NOT NULL,
+            venue_key TEXT NOT NULL,
+            max_notional_wei TEXT NOT NULL,
+            leverage_x INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_auto_execution_policies_enabled
+            ON auto_execution_policies(enabled, updated_at);
+        CREATE INDEX IF NOT EXISTS idx_auto_execution_policies_user
+            ON auto_execution_policies(user_id, enabled);
+        """,
+    ),
 )
 
 

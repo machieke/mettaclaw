@@ -45,6 +45,7 @@
 - Added execution intent and attempt lifecycle (`execution.py`).
 - Added intent approval and execution submission path with adapter normalization.
 - Added queue-based execution worker with retries and dead-letter handling (`apps/worker/execution_worker.py`).
+- Added policy-based auto-enqueue (semi-auto) that still executes through queued user-session intents.
 
 ### Phase 6 — Risk Engine v1
 - Added centralized deterministic risk policies and evaluator (`risk.py`).

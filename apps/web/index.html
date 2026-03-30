@@ -191,6 +191,17 @@
           <option value="aster">aster</option>
         </select>
         <button class="secondary" onclick="registerEvmAdapter()">Register EVM Adapter</button>
+
+        <label for="autoPolicyId">Auto Policy ID (optional)</label>
+        <input id="autoPolicyId" placeholder="leave blank to create" />
+        <label for="autoTargetUser">Auto Target User ID</label>
+        <input id="autoTargetUser" />
+        <label for="autoTargetSession">Auto Target Session ID</label>
+        <input id="autoTargetSession" />
+        <label for="autoMinConfidence">Auto Min Confidence</label>
+        <input id="autoMinConfidence" value="0.70" />
+        <button class="secondary" onclick="upsertAutoPolicy()">Upsert Auto Policy</button>
+        <button class="secondary" onclick="runAutoEnqueue()">Run Auto Enqueue</button>
         <div class="status" id="adminStatus"></div>
       </section>
     </div>
@@ -206,6 +217,7 @@
     const state = {
       sessionId: localStorage.getItem("omega_session") || "",
       wallet: localStorage.getItem("omega_wallet") || "",
+      userId: localStorage.getItem("omega_user") || "",
       intentId: "",
       signals: []
     };
@@ -215,6 +227,11 @@
     function setStatus(id, value) {
       byId(id).textContent = value || "";
     }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      if (state.userId) byId("autoTargetUser").value = state.userId;
+      if (state.sessionId) byId("autoTargetSession").value = state.sessionId;
+    });
 
     async function post(path, payload) {
       const res = await fetch(path, {
@@ -234,8 +251,12 @@
       }
       state.sessionId = result.data.session.session_id;
       state.wallet = result.data.session.wallet_address;
+      state.userId = result.data.session.user_id;
       localStorage.setItem("omega_session", state.sessionId);
       localStorage.setItem("omega_wallet", state.wallet);
+      localStorage.setItem("omega_user", state.userId);
+      byId("autoTargetUser").value = state.userId;
+      byId("autoTargetSession").value = state.sessionId;
       setStatus("walletStatus", `Connected. Session: ${state.sessionId.slice(0, 12)}...`);
     }
 
@@ -441,6 +462,53 @@
         return;
       }
       setStatus("adminStatus", `Adapter ready: ${result.data.venue_key} (${result.data.protocol})`);
+    }
+
+    async function upsertAutoPolicy() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const payload = {
+        session_id: state.sessionId,
+        policy_id: byId("autoPolicyId").value.trim() || null,
+        target_user_id: byId("autoTargetUser").value.trim(),
+        target_session_id: byId("autoTargetSession").value.trim(),
+        enabled: true,
+        min_confidence: Number(byId("autoMinConfidence").value),
+        allowed_tiers: ["pro", "premium"],
+        venue_key: "mock_perp",
+        max_notional_wei: byId("notional").value.trim(),
+        leverage_x: Number(byId("leverage").value)
+      };
+      const result = await post("/automation/policies/upsert", payload);
+      if (!result.ok) {
+        setStatus("adminStatus", `Policy upsert failed: ${result.error}`);
+        return;
+      }
+      byId("autoPolicyId").value = result.data.policy_id;
+      setStatus("adminStatus", `Auto policy saved: ${result.data.policy_id.slice(0, 12)}...`);
+    }
+
+    async function runAutoEnqueue() {
+      if (!state.sessionId) {
+        setStatus("adminStatus", "Connect wallet first.");
+        return;
+      }
+      const result = await post("/automation/run-auto-enqueue", {
+        session_id: state.sessionId,
+        policy_limit: 50,
+        signals_per_policy: 20,
+        max_attempts: 3
+      });
+      if (!result.ok) {
+        setStatus("adminStatus", `Auto enqueue failed: ${result.error}`);
+        return;
+      }
+      setStatus(
+        "adminStatus",
+        `Auto enqueue: policies=${result.data.policies} queued=${result.data.queued_jobs} errors=${result.data.errors}`
+      );
     }
   </script>
 </body>

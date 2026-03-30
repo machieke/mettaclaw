@@ -46,6 +46,8 @@ class OmegaApiApp:
             return self._execution_jobs(query)
         if method == "GET" and path == "/worker/execution/deadletters":
             return self._execution_deadletters(query)
+        if method == "GET" and path == "/automation/policies":
+            return self._automation_policies(query)
 
         if method != "POST":
             return self._json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not_found"})
@@ -71,6 +73,8 @@ class OmegaApiApp:
             "/admin/execution-toggle": self._admin_execution_toggle,
             "/admin/register-evm-adapter": self._admin_register_evm_adapter,
             "/worker/execution/process": self._worker_execution_process,
+            "/automation/policies/upsert": self._automation_policy_upsert,
+            "/automation/run-auto-enqueue": self._automation_run_auto_enqueue,
         }
         handler = route_map.get(path)
         if not handler:
@@ -212,6 +216,36 @@ class OmegaApiApp:
     def _execution_deadletters(self, query: Dict[str, Any]):
         limit_raw = (query.get("limit") or ["100"])[0]
         rows = self.execution_worker.dead_letters(limit=int(limit_raw))
+        return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
+
+    def _automation_policy_upsert(self, payload: Dict[str, Any]):
+        user = self.service.auth.user_from_session(str(payload.get("session_id", "")).strip())
+        self.service.admin.require_admin(user["user_id"])
+        return self.execution_worker.upsert_auto_policy(
+            policy_id=payload.get("policy_id"),
+            user_id=str(payload.get("target_user_id", "")).strip(),
+            session_id=str(payload.get("target_session_id", "")).strip(),
+            enabled=bool(payload.get("enabled", True)),
+            min_confidence=float(payload.get("min_confidence", 0.7)),
+            allowed_tiers=payload.get("allowed_tiers") or ["pro", "premium"],
+            venue_key=str(payload.get("venue_key", "mock_perp")).strip().lower(),
+            max_notional_wei=str(payload.get("max_notional_wei", "1000000000000000000")).strip(),
+            leverage_x=int(payload.get("leverage_x", 2)),
+        )
+
+    def _automation_run_auto_enqueue(self, payload: Dict[str, Any]):
+        user = self.service.auth.user_from_session(str(payload.get("session_id", "")).strip())
+        self.service.admin.require_admin(user["user_id"])
+        return self.execution_worker.run_auto_enqueue(
+            now_ts=payload.get("now_ts"),
+            policy_limit=int(payload.get("policy_limit", 50)),
+            signals_per_policy=int(payload.get("signals_per_policy", 20)),
+            max_attempts=int(payload.get("max_attempts", 3)),
+        )
+
+    def _automation_policies(self, query: Dict[str, Any]):
+        limit_raw = (query.get("limit") or ["100"])[0]
+        rows = self.execution_worker.list_auto_policies(limit=int(limit_raw))
         return self._json(HTTPStatus.OK, {"ok": True, "data": rows})
 
     def _serve_index(self):

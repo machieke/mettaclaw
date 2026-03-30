@@ -149,6 +149,82 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertGreaterEqual(len(jobs["data"]), 1)
         self.assertEqual("succeeded", jobs["data"][0]["status"])
 
+    def test_automation_policy_flow(self):
+        status, admin = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x00000000000000000000000000000000000000cc"},
+        )
+        self.assertEqual(200, status)
+        admin_session = admin["data"]["session"]["session_id"]
+        admin_wallet = admin["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": admin_wallet,
+                "plan_id": "premium-monthly",
+                "tx_hash": "0x" + "b" * 64,
+                "event_type": "purchase",
+            },
+        )
+        self._post("/admin/grant", {"session_id": admin_session, "role": "owner"})
+
+        status, trader = self._post(
+            "/wallet/connect",
+            {"wallet_address": "0x00000000000000000000000000000000000000dd"},
+        )
+        self.assertEqual(200, status)
+        trader_session = trader["data"]["session"]["session_id"]
+        trader_user = trader["data"]["session"]["user_id"]
+        trader_wallet = trader["data"]["session"]["wallet_address"]
+        self._post(
+            "/subscription/record",
+            {
+                "wallet_address": trader_wallet,
+                "plan_id": "pro-monthly",
+                "tx_hash": "0x" + "c" * 64,
+                "event_type": "purchase",
+            },
+        )
+
+        self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 100, "timestamp": 3000},
+        )
+        self._post(
+            "/signals/ingest",
+            {"venue": "mock_perp", "instrument": "ETH-USD", "price": 102, "timestamp": 3001},
+        )
+
+        status, policy = self._post(
+            "/automation/policies/upsert",
+            {
+                "session_id": admin_session,
+                "target_user_id": trader_user,
+                "target_session_id": trader_session,
+                "enabled": True,
+                "min_confidence": 0.6,
+                "allowed_tiers": ["pro", "premium"],
+                "venue_key": "mock_perp",
+                "max_notional_wei": "1000000000000000000",
+                "leverage_x": 2,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(policy["ok"])
+
+        status, auto = self._post(
+            "/automation/run-auto-enqueue",
+            {
+                "session_id": admin_session,
+                "policy_limit": 10,
+                "signals_per_policy": 10,
+                "max_attempts": 3,
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(auto["ok"])
+        self.assertGreaterEqual(auto["data"]["queued_jobs"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

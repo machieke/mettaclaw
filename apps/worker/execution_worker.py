@@ -4,7 +4,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -98,6 +98,184 @@ class ExecutionQueueWorker:
             }
             for row in rows
         ]
+
+    def upsert_auto_policy(
+        self,
+        user_id: str,
+        session_id: str,
+        policy_id: Optional[str] = None,
+        enabled: bool = True,
+        min_confidence: float = 0.7,
+        allowed_tiers: Optional[List[str]] = None,
+        venue_key: str = "mock_perp",
+        max_notional_wei: str = "1000000000000000000",
+        leverage_x: int = 2,
+        now_ts: Optional[int] = None,
+    ):
+        now = int(time.time()) if now_ts is None else int(now_ts)
+        allowed = sorted({str(x).strip().lower() for x in (allowed_tiers or ["pro", "premium"]) if str(x).strip()})
+        pid = str(policy_id or uuid.uuid4().hex).strip()
+
+        existing = self.service.db.query_one(
+            "SELECT policy_id FROM auto_execution_policies WHERE policy_id = ?",
+            (pid,),
+        )
+        if existing:
+            self.service.db.execute(
+                """
+                UPDATE auto_execution_policies
+                SET user_id = ?, session_id = ?, enabled = ?, min_confidence = ?, allowed_tiers_json = ?,
+                    venue_key = ?, max_notional_wei = ?, leverage_x = ?, updated_at = ?
+                WHERE policy_id = ?
+                """,
+                (
+                    user_id,
+                    session_id,
+                    1 if enabled else 0,
+                    float(min_confidence),
+                    json.dumps(allowed, separators=(",", ":")),
+                    str(venue_key).strip().lower(),
+                    str(max_notional_wei).strip(),
+                    int(leverage_x),
+                    now,
+                    pid,
+                ),
+            )
+        else:
+            self.service.db.execute(
+                """
+                INSERT INTO auto_execution_policies(
+                    policy_id,user_id,session_id,enabled,min_confidence,allowed_tiers_json,
+                    venue_key,max_notional_wei,leverage_x,created_at,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    pid,
+                    user_id,
+                    session_id,
+                    1 if enabled else 0,
+                    float(min_confidence),
+                    json.dumps(allowed, separators=(",", ":")),
+                    str(venue_key).strip().lower(),
+                    str(max_notional_wei).strip(),
+                    int(leverage_x),
+                    now,
+                    now,
+                ),
+            )
+        return self.get_auto_policy(pid)
+
+    def get_auto_policy(self, policy_id: str):
+        row = self.service.db.query_one("SELECT * FROM auto_execution_policies WHERE policy_id = ?", (policy_id,))
+        if not row:
+            return None
+        return {
+            "policy_id": row["policy_id"],
+            "user_id": row["user_id"],
+            "session_id": row["session_id"],
+            "enabled": bool(row["enabled"]),
+            "min_confidence": float(row["min_confidence"]),
+            "allowed_tiers": json.loads(row["allowed_tiers_json"]),
+            "venue_key": row["venue_key"],
+            "max_notional_wei": row["max_notional_wei"],
+            "leverage_x": int(row["leverage_x"]),
+            "created_at": int(row["created_at"]),
+            "updated_at": int(row["updated_at"]),
+        }
+
+    def list_auto_policies(self, limit: int = 100):
+        rows = self.service.db.query_all(
+            "SELECT policy_id FROM auto_execution_policies ORDER BY updated_at DESC LIMIT ?",
+            (int(limit),),
+        )
+        return [self.get_auto_policy(row["policy_id"]) for row in rows]
+
+    def run_auto_enqueue(
+        self,
+        now_ts: Optional[int] = None,
+        policy_limit: int = 50,
+        signals_per_policy: int = 20,
+        max_attempts: int = 3,
+    ):
+        now = int(time.time()) if now_ts is None else int(now_ts)
+        rows = self.service.db.query_all(
+            """
+            SELECT *
+            FROM auto_execution_policies
+            WHERE enabled = 1
+            ORDER BY updated_at ASC
+            LIMIT ?
+            """,
+            (int(policy_limit),),
+        )
+
+        summary = {
+            "policies": len(rows),
+            "evaluated_signals": 0,
+            "queued_jobs": 0,
+            "skipped": 0,
+            "errors": 0,
+        }
+
+        for row in rows:
+            user_id = row["user_id"]
+            session_id = row["session_id"]
+            venue_key = row["venue_key"]
+            min_confidence = float(row["min_confidence"])
+            allowed_tiers = set(json.loads(row["allowed_tiers_json"]))
+            max_notional_wei = row["max_notional_wei"]
+            leverage_x = int(row["leverage_x"])
+
+            user_tier = self.service.subscriptions.tier_for_user(user_id)
+            if not user_tier or user_tier not in allowed_tiers:
+                summary["skipped"] += 1
+                continue
+
+            try:
+                feed = self.service.signals.feed_for_user(user_id=user_id, now_ts=now, limit=int(signals_per_policy))
+            except Exception:
+                summary["errors"] += 1
+                continue
+
+            for signal in feed.get("signals", []):
+                summary["evaluated_signals"] += 1
+                if float(signal.get("confidence", 0.0)) < min_confidence:
+                    continue
+
+                existing = self.service.db.query_one(
+                    """
+                    SELECT intent_id
+                    FROM execution_intents
+                    WHERE user_id = ? AND signal_id = ?
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                    """,
+                    (user_id, signal["signal_id"]),
+                )
+                if existing:
+                    continue
+
+                try:
+                    intent = self.service.execution.create_intent(
+                        user_id=user_id,
+                        signal_id=signal["signal_id"],
+                        venue_key=venue_key,
+                        notional_wei=max_notional_wei,
+                        leverage_x=leverage_x,
+                        side=signal.get("direction"),
+                    )
+                    self.enqueue(
+                        session_id=session_id,
+                        intent_id=intent["intent_id"],
+                        approved=True,
+                        max_attempts=max_attempts,
+                        now_ts=now,
+                    )
+                    summary["queued_jobs"] += 1
+                except Exception:
+                    summary["errors"] += 1
+
+        return summary
 
     def process_once(self, now_ts: Optional[int] = None, limit: int = 20) -> Dict[str, int]:
         now = int(time.time()) if now_ts is None else int(now_ts)
