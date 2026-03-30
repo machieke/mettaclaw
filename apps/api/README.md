@@ -15,6 +15,9 @@ Available endpoints:
 - POST /subscription/record
 - POST /signals/ingest
 - GET /signals/feed?session_id=...&limit=...
+- POST /positions/sync
+- GET /positions?session_id=...&venue_key=...&limit=...
+- GET /account/state?session_id=...&venue_key=...
 - POST /execution/intents
 - POST /execution/execute
 - POST /execution/enqueue

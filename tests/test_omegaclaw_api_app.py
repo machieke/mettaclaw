@@ -114,6 +114,28 @@ class OmegaApiAppTest(unittest.TestCase):
         self.assertTrue(feed["ok"])
         self.assertGreaterEqual(len(feed["data"]["signals"]), 1)
 
+        status, synced = self._post(
+            "/positions/sync",
+            {
+                "session_id": session_id,
+                "venue_key": "mock_perp",
+            },
+        )
+        self.assertEqual(200, status)
+        self.assertTrue(synced["ok"])
+        self.assertEqual("mock_perp", synced["data"]["venues"][0]["venue_key"])
+
+        status, positions, _ = self._get("/positions?session_id={}&venue_key=mock_perp&limit=10".format(session_id))
+        self.assertEqual(200, status)
+        self.assertTrue(positions["ok"])
+        self.assertEqual([], positions["data"])
+
+        status, acct, _ = self._get("/account/state?session_id={}&venue_key=mock_perp".format(session_id))
+        self.assertEqual(200, status)
+        self.assertTrue(acct["ok"])
+        self.assertEqual("mock_perp", acct["data"]["states"][0]["venue_key"])
+        self.assertIn("equity_usd", acct["data"]["states"][0]["account_state"])
+
         status, intent = self._post(
             "/execution/intents",
             {

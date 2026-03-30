@@ -1,3 +1,4 @@
+import json
 import os
 import time
 import uuid
@@ -11,6 +12,7 @@ from .audit import AuditLog
 from .auth import AuthService
 from .config import AppConfig
 from .db import Database
+from .errors import DomainError
 from .execution import ExecutionService
 from .idempotency import IdempotencyStore
 from .market_data import MarketDataService
@@ -245,6 +247,235 @@ class OmegaClawService:
                 }
             )
         return history
+
+    def sync_positions(
+        self,
+        session_id: str,
+        venue_key: Optional[str] = None,
+        now_ts: Optional[int] = None,
+        trace_id: str = "",
+    ):
+        user = self.auth.user_from_session(session_id)
+        now = int(time.time()) if now_ts is None else int(now_ts)
+        target_venues = [str(venue_key).strip().lower()] if venue_key else self._venues_with_capability("supports_positions")
+        synced = []
+        for key in target_venues:
+            adapter = self._require_adapter_capability(key, "supports_positions")
+            raw_positions = adapter.fetch_open_positions(user["wallet_address"]) or []
+            normalized = [self._normalize_position_payload(key, row) for row in raw_positions]
+            self._persist_position_snapshots(user["user_id"], key, normalized, now)
+            self.audit.write(
+                "positions.synced",
+                user["user_id"],
+                trace_id,
+                {"venue_key": key, "position_count": len(normalized)},
+            )
+            synced.append({"venue_key": key, "positions": normalized, "count": len(normalized)})
+        return {
+            "synced_at": now,
+            "venues": synced,
+        }
+
+    def positions(self, session_id: str, venue_key: Optional[str] = None, limit: int = 100):
+        user = self.auth.user_from_session(session_id)
+        key = str(venue_key).strip().lower() if venue_key else ""
+        base_params = [user["user_id"]]
+        subquery = """
+            SELECT venue_key, instrument, MAX(timestamp) AS max_ts
+            FROM position_snapshots
+            WHERE user_id = ?
+        """
+        if key:
+            subquery += " AND venue_key = ?"
+            base_params.append(key)
+        subquery += " GROUP BY venue_key, instrument"
+
+        params = list(base_params)
+        params.append(user["user_id"])
+        if key:
+            params.append(key)
+        params.append(int(limit))
+
+        rows = self.db.query_all(
+            """
+            SELECT ps.*
+            FROM position_snapshots ps
+            JOIN ({subquery}) latest
+              ON ps.venue_key = latest.venue_key
+             AND ps.instrument = latest.instrument
+             AND ps.timestamp = latest.max_ts
+            WHERE ps.user_id = ?
+            {venue_filter}
+              AND ABS(ps.size) > 0.0
+            ORDER BY ps.timestamp DESC, ps.venue_key ASC, ps.instrument ASC
+            LIMIT ?
+            """.format(
+                subquery=subquery,
+                venue_filter="AND ps.venue_key = ?" if key else "",
+            ),
+            tuple(params),
+        )
+        return [
+            {
+                "snapshot_id": row["snapshot_id"],
+                "venue_key": row["venue_key"],
+                "instrument": row["instrument"],
+                "size": float(row["size"]),
+                "entry_price": float(row["entry_price"]),
+                "unrealized_pnl": float(row["unrealized_pnl"]),
+                "timestamp": int(row["timestamp"]),
+                "metadata": json.loads(row["metadata_json"]),
+            }
+            for row in rows
+        ]
+
+    def account_state(self, session_id: str, venue_key: Optional[str] = None, trace_id: str = ""):
+        user = self.auth.user_from_session(session_id)
+        target_venues = (
+            [str(venue_key).strip().lower()]
+            if venue_key
+            else self._venues_with_capability("supports_account_state")
+        )
+        states = []
+        for key in target_venues:
+            adapter = self._require_adapter_capability(key, "supports_account_state")
+            state = adapter.fetch_account_state(user["wallet_address"])
+            states.append({"venue_key": key, "account_state": state})
+            self.audit.write(
+                "account.state_fetched",
+                user["user_id"],
+                trace_id,
+                {"venue_key": key},
+            )
+        return {"states": states}
+
+    def _venues_with_capability(self, capability: str):
+        rows = self.db.query_all("SELECT venue_key, capabilities_json FROM venues WHERE enabled = 1")
+        out = []
+        for row in rows:
+            try:
+                caps = json.loads(row["capabilities_json"])
+            except Exception:
+                caps = {}
+            if bool(caps.get(capability)):
+                out.append(row["venue_key"])
+        return out
+
+    def _require_adapter_capability(self, venue_key: str, capability: str):
+        key = str(venue_key).strip().lower()
+        venue = self.db.query_one(
+            "SELECT enabled, capabilities_json FROM venues WHERE venue_key = ?",
+            (key,),
+        )
+        if not venue:
+            raise DomainError("venue_not_found", "venue not found", 404, {"venue_key": key})
+        if not bool(venue["enabled"]):
+            raise DomainError("venue_disabled", "venue is disabled by admin", 503, {"venue_key": key})
+        try:
+            caps = json.loads(venue["capabilities_json"])
+        except Exception:
+            caps = {}
+        if not bool(caps.get(capability)):
+            raise DomainError(
+                "venue_capability_unsupported",
+                "venue does not support requested capability",
+                400,
+                {"venue_key": key, "capability": capability},
+            )
+        adapter = self.adapters.get(key)
+        if not adapter:
+            raise DomainError("adapter_missing", "adapter for venue not configured", 500, {"venue_key": key})
+        return adapter
+
+    @staticmethod
+    def _normalize_position_payload(venue_key: str, payload: Dict[str, Any]):
+        instrument = str(payload.get("instrument") or payload.get("symbol") or "UNKNOWN").strip().upper()
+        size = float(payload.get("size", payload.get("position_size", payload.get("qty", 0.0))))
+        entry_price = float(
+            payload.get(
+                "entry_price",
+                payload.get("avg_entry_price", payload.get("average_entry_price", payload.get("mark_price", 0.0))),
+            )
+        )
+        unrealized_pnl = float(payload.get("unrealized_pnl", payload.get("pnl", 0.0)))
+        return {
+            "venue_key": str(venue_key).strip().lower(),
+            "instrument": instrument,
+            "size": size,
+            "entry_price": entry_price,
+            "unrealized_pnl": unrealized_pnl,
+            "metadata": payload,
+        }
+
+    def _persist_position_snapshots(self, user_id: str, venue_key: str, positions: list, now_ts: int):
+        latest_rows = self.db.query_all(
+            """
+            SELECT ps.instrument, ps.size, ps.entry_price, ps.unrealized_pnl, ps.metadata_json
+            FROM position_snapshots ps
+            JOIN (
+                SELECT instrument, MAX(timestamp) AS max_ts
+                FROM position_snapshots
+                WHERE user_id = ? AND venue_key = ?
+                GROUP BY instrument
+            ) latest
+              ON ps.instrument = latest.instrument
+             AND ps.timestamp = latest.max_ts
+            WHERE ps.user_id = ? AND ps.venue_key = ?
+            """,
+            (user_id, venue_key, user_id, venue_key),
+        )
+        latest_open = {
+            row["instrument"]: {
+                "entry_price": float(row["entry_price"]),
+                "unrealized_pnl": float(row["unrealized_pnl"]),
+                "metadata": json.loads(row["metadata_json"]),
+            }
+            for row in latest_rows
+            if abs(float(row["size"])) > 0.0
+        }
+        incoming_by_instrument = {row["instrument"]: row for row in positions}
+
+        for item in positions:
+            self.db.execute(
+                """
+                INSERT INTO position_snapshots(
+                    snapshot_id,user_id,venue_key,instrument,size,entry_price,unrealized_pnl,timestamp,metadata_json
+                ) VALUES(?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    uuid.uuid4().hex,
+                    user_id,
+                    venue_key,
+                    item["instrument"],
+                    float(item["size"]),
+                    float(item["entry_price"]),
+                    float(item["unrealized_pnl"]),
+                    int(now_ts),
+                    json.dumps(item.get("metadata", {}), separators=(",", ":")),
+                ),
+            )
+
+        for instrument, prev in latest_open.items():
+            if instrument in incoming_by_instrument:
+                continue
+            self.db.execute(
+                """
+                INSERT INTO position_snapshots(
+                    snapshot_id,user_id,venue_key,instrument,size,entry_price,unrealized_pnl,timestamp,metadata_json
+                ) VALUES(?,?,?,?,?,?,?,?,?)
+                """,
+                (
+                    uuid.uuid4().hex,
+                    user_id,
+                    venue_key,
+                    instrument,
+                    0.0,
+                    float(prev["entry_price"]),
+                    float(prev["unrealized_pnl"]),
+                    int(now_ts),
+                    json.dumps({"closed_by_sync": True}, separators=(",", ":")),
+                ),
+            )
 
     def grant_admin_from_session(self, session_id: str, role: str = "operator"):
         user = self.auth.user_from_session(session_id)

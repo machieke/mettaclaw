@@ -40,6 +40,10 @@ class OmegaApiApp:
             return self._json(HTTPStatus.OK, {"ok": True, "data": self.service.status()})
         if method == "GET" and path == "/signals/feed":
             return self._signals_feed(query)
+        if method == "GET" and path == "/positions":
+            return self._positions(query)
+        if method == "GET" and path == "/account/state":
+            return self._account_state(query)
         if method == "GET" and path == "/execution/history":
             return self._execution_history(query)
         if method == "GET" and path == "/worker/execution/jobs":
@@ -72,6 +76,7 @@ class OmegaApiApp:
             "/wallet/connect": self._wallet_connect,
             "/subscription/record": self._subscription_record,
             "/signals/ingest": self._signal_ingest,
+            "/positions/sync": self._positions_sync,
             "/execution/intents": self._execution_intent_create,
             "/execution/execute": self._execution_execute,
             "/execution/enqueue": self._execution_enqueue,
@@ -150,6 +155,52 @@ class OmegaApiApp:
                     "details": exc.details,
                 },
             )
+
+    def _positions(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        venue_key = (query.get("venue_key") or [""])[0]
+        limit_raw = (query.get("limit") or ["100"])[0]
+        try:
+            out = self.service.positions(
+                session_id=session_id,
+                venue_key=venue_key or None,
+                limit=int(limit_raw),
+            )
+            return self._json(HTTPStatus.OK, {"ok": True, "data": out})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _account_state(self, query: Dict[str, Any]):
+        session_id = (query.get("session_id") or [""])[0]
+        venue_key = (query.get("venue_key") or [""])[0]
+        try:
+            out = self.service.account_state(session_id=session_id, venue_key=venue_key or None)
+            return self._json(HTTPStatus.OK, {"ok": True, "data": out})
+        except DomainError as exc:
+            return self._json(
+                int(exc.status_code),
+                {
+                    "ok": False,
+                    "error": exc.code,
+                    "message": exc.message,
+                    "details": exc.details,
+                },
+            )
+
+    def _positions_sync(self, payload: Dict[str, Any]):
+        return self.service.sync_positions(
+            session_id=str(payload.get("session_id", "")).strip(),
+            venue_key=(str(payload.get("venue_key", "")).strip().lower() or None),
+            now_ts=payload.get("now_ts"),
+        )
 
     def _execution_intent_create(self, payload: Dict[str, Any]):
         return self.service.create_execution_intent(
