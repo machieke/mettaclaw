@@ -1,4 +1,17 @@
-import socket, threading, random
+import os
+import random
+import socket
+import sys
+import threading
+
+try:
+    from commchannel_registry import commchannel
+except Exception:
+    here = os.path.dirname(__file__)
+    src_dir = os.path.join(os.path.dirname(here), "src")
+    if src_dir and src_dir not in sys.path:
+        sys.path.append(src_dir)
+    from commchannel_registry import commchannel
 
 _running = False
 _sock = None
@@ -77,6 +90,7 @@ def stop_irc():
     global _running
     _running = False
 
+@commchannel("irc", description="IRC communication channel", module_name="irc", enabled=True)
 def send_message(text):
     if _connected:
         _send(f"PRIVMSG {_channel} :{text}")

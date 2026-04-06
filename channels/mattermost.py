@@ -1,6 +1,18 @@
-import threading, json
+import json
+import os
+import sys
+import threading
 import requests, websocket
 import time
+
+try:
+    from commchannel_registry import commchannel
+except Exception:
+    here = os.path.dirname(__file__)
+    src_dir = os.path.join(os.path.dirname(here), "src")
+    if src_dir and src_dir not in sys.path:
+        sys.path.append(src_dir)
+    from commchannel_registry import commchannel
 
 _running = False
 _ws = None
@@ -102,6 +114,7 @@ def stop_mattermost():
     global _running
     _running = False
 
+@commchannel("mattermost", description="Mattermost communication channel", module_name="mattermost", enabled=True)
 def send_message(text):
     text = text.replace("\\n", "\n")
     if not _connected:
