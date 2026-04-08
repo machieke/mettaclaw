@@ -3,16 +3,16 @@
 (= (LLM) (empty))
 (= (maxOutputToken) (empty))
 (= (reasoningMode) (empty))
-(= (provider) (empty))
+(= (provider) (py-call (helper.get_env_text "METTACLAW_PROVIDER" "OpenAI")))
 
 (= (initLoop)
    (progn (configure maxLoops 50) ;20
           (configure sleepInterval 1) ;10
           (configure LLM gpt-5.4)
-          (configure provider OpenAI) ;OpenAI or ASICloud
           (configure maxOutputToken 6000)
-          (configure reasoningMode medium)
+          (configure reasoningMode (py-call (helper.get_env_text "METTACLAW_REASONING_MODE" "medium")))
           (change-state! &prevmsg "")
+          (change-state! &current_user_msg "")
           (change-state! &lastresults "")
           (change-state! &loops (maxLoops))))
 
@@ -40,6 +40,7 @@
                              ($msgnew (prog1 (and (> (string_length $msgrcv) 0) (!= $msgrcv (get-state &prevmsg)))
                                              (if (> (string_length $msgrcv) 0) (change-state! &prevmsg $msgrcv) _)))
                              ($msg (get-state &prevmsg))
+                             ($_ (change-state! &current_user_msg $msg))
                              ($_ (if (and (> $k 1) $msgnew)
                                      (change-state! &loops (maxLoops)) _)))
                             (if (> (get-state &loops) 0)
@@ -48,16 +49,23 @@
                                        ($_ (println! $lastmessage))
                                        ($send (py-str ($prompt $lastmessage)))
                                        ($_ (println! (CHARS_SENT: (string_length $send) $send)))
-                                       ($respi (if (== (provider) OpenAI)
-                                                   (useGPT (LLM) (maxOutputToken) (reasoningMode) $send)
-                                                   (py-call (lib_llm_asicloud.useMiniMax $send))))
-                                       ($resp (py-call (helper.balance_parentheses $respi)))
+                                       ($respi (callLLM $send))
+                                       ($resp (py-call (helper.normalize_skill_output $respi $msg $msgnew)))
                                        ($response (if (== "(" (first_char $resp)) $resp (progn (println! $resp) (repr (REMEMBER:OUTPUT_NOTHING_ELSE_THAN: ((skill arg) ...))))))
                                        ($sexpr (catch (sread $response)))
                                        ($_ (change-state! &error ()))
                                        ($_ (HandleError MULTI_COMMAND_FAILURE_NOTHING_WAS_DONE_PLEASE_CORRECT_PARENTHESES_AND_USE_QUOTES_AND_RETRY $response $sexpr))
                                        ($_ (println! (RESPONSE: $sexpr)))
-                                       ($results (RESULTS: (collapse (let $s (superpose $sexpr) (COMMAND_RETURN: ($s (HandleError SINGLE_COMMAND_FORMAT_ERROR_NOTHING_WAS_DONE_PLEASE_FIX_AND_RETRY $s (catch (eval $s)))))))))
+                                       ($results
+                                        (RESULTS:
+                                         (collapse
+                                          (let $s (superpose $sexpr)
+                                               (let $routed (py-call (helper.execute_skill_command (repr $s) (get-state &current_user_msg) (commchannel)))
+                                                    (COMMAND_RETURN:
+                                                     ($s
+                                                      (if (== $routed "__FALLBACK_EVAL__")
+                                                          (HandleError SINGLE_COMMAND_FORMAT_ERROR_NOTHING_WAS_DONE_PLEASE_FIX_AND_RETRY $s (catch (eval $s)))
+                                                          $routed))))))))
                                        ($_ (println! $results)))
                                       (progn (if (or $msgnew  (not (== $sexpr ()))) (addToHistory $msg $response $sexpr $msgnew) _)
                                              (change-state! &lastresults (string-safe (repr $results))))) _))

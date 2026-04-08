@@ -82,3 +82,35 @@ Current tests used as baseline:
 3. Phase 3: bootloader + orchestrator behind feature flag
 
 This order gives an early stable platform for migration while minimizing regression risk.
+
+## Execution Progress
+
+### Completed
+
+- Phase 1 foundation implemented:
+  - `src/runtime/contracts/*_v1.py`
+  - `src/runtime/registry.py`
+  - `register_component` decorator + semver/major validation
+- Phase 2 adapters implemented and self-registering:
+  - commchannel, skill, llm, memory, authn, authz adapters in `src/runtime/adapters/`
+- Phase 3 bootloader/orchestrator implemented behind `METTACLAW_RUNTIME_MODE=legacy|registry`.
+- Phase 4 dynamic skill catalog enabled:
+  - `getSkills` now resolved through runtime skill component metadata in registry mode.
+- Additional contract hardening implemented:
+  - registration-time interface-method validation for class/object components.
+
+### In Progress
+
+- Phase 5 cutover and parity:
+  - channel send/receive already routed through orchestrator in registry mode.
+  - skill execution now attempts registry provider path first and safely falls back to legacy eval.
+  - skill execution now also enforces AuthZ capability checks at execution time using skill descriptor metadata.
+  - skill execution now validates descriptor-required arguments before invocation.
+  - static skill catalog expanded to include legacy file/shell skills so registry filtering does not drop them.
+  - direct registry-side execution added for `search`, `episodes`, `shell`, `read-file`, `write-file`, and `append-file`.
+  - duplicated `security_runtime` glue reduced by shimming to `helper` as the single integration path.
+
+### Latest Validation Snapshot
+
+- Full regression suite: `pytest -q`
+- Current status: `69 passed, 1 skipped`

@@ -1,62 +1,63 @@
-"""Compatibility wrapper.
+"""Compatibility shim over helper runtime integration functions.
 
-Preferred modules:
-- auth_runtime
-- capabilities_runtime
+Preferred module for new integrations:
+- helper
 """
 
 import os
 import sys
 
 try:
-    import auth_runtime
+    import helper as _helper
 except Exception:
     here = os.path.dirname(__file__)
     if here and here not in sys.path:
         sys.path.append(here)
-    import auth_runtime
-
-try:
-    import capabilities_runtime
-except Exception:
-    here = os.path.dirname(__file__)
-    if here and here not in sys.path:
-        sys.path.append(here)
-    import capabilities_runtime
+    import helper as _helper
 
 
 def balance_parentheses(s):
-    return capabilities_runtime.balance_parentheses(s)
+    return _helper.balance_parentheses(s)
 
 
 def get_env_text(name, default=""):
-    return capabilities_runtime.get_env_text(name, default)
+    return _helper.get_env_text(name, default)
 
 
 def set_active_commchannel(name):
-    return capabilities_runtime.set_active_commchannel(name)
+    return _helper.set_active_commchannel(name)
 
 
 def get_active_commchannel_name():
-    return capabilities_runtime.get_active_commchannel_name()
+    return _helper.get_active_commchannel_name()
 
 
 def announce_auth_notice(channel):
-    return bool(auth_runtime.announce_auth_notice(channel))
+    return bool(_helper.announce_auth_notice(channel))
+
+
+def get_skills_text():
+    return _helper.get_skills_text()
 
 
 def filter_incoming_by_auth(raw_msg, source_channel):
-    channel = capabilities_runtime._normalize_commchannel(source_channel)
-    if channel:
-        capabilities_runtime.set_active_commchannel(channel)
-    filtered = auth_runtime.filter_incoming_by_auth(raw_msg, source_channel)
-    user, reg_channel = auth_runtime.consume_registration_event()
-    capabilities_runtime.sync_policy_bootstrap_admin(user, reg_channel)
-    return filtered
+    return _helper.filter_incoming_by_auth(raw_msg, source_channel)
+
+
+def receive_and_filter(source_channel):
+    return _helper.receive_and_filter(source_channel)
+
+
+def send_message(text, source_channel=""):
+    return _helper.send_message(text, source_channel=source_channel)
+
+
+def execute_skill_command(command_text, user_msg="", source_channel=""):
+    return _helper.execute_skill_command(command_text, user_msg=user_msg, source_channel=source_channel)
 
 
 def normalize_skill_output(s, user_msg="", msg_new=False, max_send_chars=None):
-    return capabilities_runtime.normalize_skill_output(
+    return _helper.normalize_skill_output(
         s,
         user_msg=user_msg,
         msg_new=msg_new,
@@ -64,23 +65,45 @@ def normalize_skill_output(s, user_msg="", msg_new=False, max_send_chars=None):
     )
 
 
-def _configure_auth_runtime():
-    auth_runtime.configure(
-        is_true_fn=capabilities_runtime._is_true,
-        int_env_fn=capabilities_runtime._int_env,
-        decode_special_tokens_fn=capabilities_runtime._decode_special_tokens,
-        extract_user_parts_fn=capabilities_runtime._extract_user_parts,
-        split_sender_and_text_fn=capabilities_runtime._split_sender_and_text,
-        normalize_commchannel_fn=capabilities_runtime._normalize_commchannel,
-        get_active_commchannel_fn=capabilities_runtime._get_active_commchannel,
-        dispatch_to_channel_fn=capabilities_runtime._dispatch_to_channel,
+def policy_show(user_msg="", max_send_chars=None):
+    return _helper.policy_show(
+        user_msg=user_msg,
+        max_send_chars=max_send_chars,
+    )
+
+
+def policy_mutate(action, role="", capability="", user="", user_msg="", max_send_chars=None):
+    return _helper.policy_mutate(
+        action=action,
+        role=role,
+        capability=capability,
+        user=user,
+        user_msg=user_msg,
+        max_send_chars=max_send_chars,
+    )
+
+
+def memory_remember(content, time_text=""):
+    return _helper.memory_remember(content, time_text=time_text)
+
+
+def memory_query(query_text, k=20):
+    return _helper.memory_query(query_text, k=k)
+
+
+def call_llm(prompt, model_name="", max_tokens=6000, effort="medium", provider=""):
+    return _helper.call_llm(
+        prompt,
+        model_name=model_name,
+        max_tokens=max_tokens,
+        effort=effort,
+        provider=provider,
     )
 
 
 def initialize():
-    capabilities_runtime.initialize()
-    _configure_auth_runtime()
-    auth_runtime.bootstrap_auth_state()
+    # helper import already performs runtime initialization side effects.
+    return True
 
 
 initialize()
