@@ -1,0 +1,13 @@
+.env
+repos/
+
+*~
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+
+memory/chroma_db

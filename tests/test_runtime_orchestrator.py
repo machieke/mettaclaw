@@ -9,12 +9,11 @@ SRC_DIR = ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-import capabilities_runtime
 from runtime import orchestrator
-from runtime.contracts.authn_v1 import AuthNResult
-from runtime.contracts.authz_v1 import AuthZDecision
-from runtime.contracts.llm_v1 import LLMResponse
-from runtime.contracts.skill_v1 import SkillArgument, SkillDescriptor, SkillResult
+from capability_types.authn_v1 import AuthNResult
+from capability_types.authz_v1 import AuthZDecision
+from capability_types.llm_v1 import LLMResponse
+from capability_types.skill_v1 import SkillArgument, SkillDescriptor, SkillResult
 from runtime.registry import register_component, reset_global_registry
 
 
@@ -102,8 +101,23 @@ class RuntimeOrchestratorTests(unittest.TestCase):
             component_id = "fake-memory"
             api_version = "1.0.0"
 
+            def getHistory(self, max_chars=30000):
+                return "HISTORY:fake"
+
+            def addToHistory(self, lastmessage, response, sexpr="", msgnew=False, error_feedback=""):
+                return True
+
+            def appendToHistory(self, addition):
+                return True
+
             def remember(self, content, time_text=""):
                 return "fake-memory-id"
+
+            def query(self, query_text, k=20):
+                return f"MEMORY:{query_text}:{k}"
+
+            def episodes(self, needle_time_str, k=20):
+                return ""
 
             def query_rows(self, query_text, k):
                 return []
@@ -222,10 +236,12 @@ class RuntimeOrchestratorTests(unittest.TestCase):
         self.assertTrue(self._sent_messages)
         self.assertIn("role=fake", self._sent_messages[-1])
 
-    def test_non_registry_mode_returns_none_for_fallback(self):
+    def test_legacy_mode_env_does_not_disable_typed_receive_path(self):
         os.environ["METTACLAW_RUNTIME_MODE"] = "legacy"
         orchestrator.reset_runtime_state()
-        self.assertIsNone(orchestrator.receive_and_filter("irc"))
+        self._polled_messages = ["alice: hello"]
+        payload = orchestrator.receive_and_filter("irc")
+        self.assertEqual(payload, "alice: hello")
 
     def test_registry_mode_call_llm_routes_to_component(self):
         out = orchestrator.call_llm("hello", model_name="gpt-5.4", max_tokens=42, effort="low")
@@ -315,7 +331,7 @@ class RuntimeOrchestratorTests(unittest.TestCase):
         )
         self.assertIsNone(out)
 
-    def test_execute_skill_command_returns_none_outside_registry_mode(self):
+    def test_execute_skill_command_routes_even_when_legacy_mode_env_is_set(self):
         os.environ["METTACLAW_RUNTIME_MODE"] = "legacy"
         orchestrator.reset_runtime_state()
         out = orchestrator.execute_skill_command(
@@ -323,7 +339,7 @@ class RuntimeOrchestratorTests(unittest.TestCase):
             user_msg="alice: run",
             source_channel="irc",
         )
-        self.assertIsNone(out)
+        self.assertEqual(out, "skill-query:hello:irc")
 
     def test_execute_skill_command_enforces_authz_capability(self):
         out = orchestrator.execute_skill_command(

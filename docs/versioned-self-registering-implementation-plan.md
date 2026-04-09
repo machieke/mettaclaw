@@ -35,7 +35,7 @@ Current tests used as baseline:
 | Phase | Objective | Implementation Tasks | Validation and Regression | Exit Criteria |
 |---|---|---|---|---|
 | 0 | Baseline freeze | Capture current behavior, preserve legacy code paths, document current env/config behavior and startup sequence. | Run existing tests in CI and store baseline outputs for comparison. | Baseline report captured and approved. |
-| 1 | Versioned contracts and central registry | Add `src/runtime/contracts/` for `commchannel_v1`, `skill_v1`, `llm_v1`, `memory_v1`, `authn_v1`, `authz_v1`; add `src/runtime/registry.py` with component descriptors and semver major compatibility checks; add registration decorator. | Unit tests for registry resolution, duplicate IDs, invalid descriptors, unsupported major versions, and thread-safety. | Registry can register/resolve components reliably with strict validation. |
+| 1 | Versioned contracts and central registry | Add `src/capability_types/` for `commchannel_v1`, `skill_v1`, `llm_v1`, `memory_v1`, `authn_v1`, `authz_v1`; add `src/runtime/registry.py` with component descriptors and semver major compatibility checks; add registration decorator. | Unit tests for registry resolution, duplicate IDs, invalid descriptors, unsupported major versions, and thread-safety. | Registry can register/resolve components reliably with strict validation. |
 | 2 | Adapter layer for existing implementations | Implement adapters around current IRC/Mattermost, current LLM dispatch, Chroma memory store, one-time-secret auth, and policy engine so each is exposed as a v1 component. | Contract tests per component interface and parity checks against existing behavior. | All core components self-register as v1 providers. |
 | 3 | Bootloader and orchestrator | Add `src/runtime/loader.py` to discover/import component modules; add `src/runtime/orchestrator.py` for unified flow `receive -> authn -> authz(intercept) -> llm -> skill-exec -> authz(enforce) -> send`; introduce `METTACLAW_RUNTIME_MODE=legacy|registry`. | Integration tests with fake providers and end-to-end flow tests in both runtime modes. | Registry mode works behind feature flag; legacy mode remains default. |
 | 4 | Skill interface and dynamic skill catalog | Define `SkillV1` descriptors with capability mapping and argument schema; generate skill prompt catalog dynamically from registry instead of static hardcoded list. | Tests for skill metadata rendering, argument validation, and capability mapping correctness. | Skills become self-registering with explicit metadata and policy linkage. |
@@ -88,11 +88,11 @@ This order gives an early stable platform for migration while minimizing regress
 ### Completed
 
 - Phase 1 foundation implemented:
-  - `src/runtime/contracts/*_v1.py`
+  - `src/capability_types/*_v1.py`
   - `src/runtime/registry.py`
   - `register_component` decorator + semver/major validation
 - Phase 2 adapters implemented and self-registering:
-  - commchannel, skill, llm, memory, authn, authz adapters in `src/runtime/adapters/`
+  - commchannel, skill, llm, memory, authn, authz adapters in `src/<capabilityType>/`
 - Phase 3 bootloader/orchestrator implemented behind `METTACLAW_RUNTIME_MODE=legacy|registry`.
 - Phase 4 dynamic skill catalog enabled:
   - `getSkills` now resolved through runtime skill component metadata in registry mode.

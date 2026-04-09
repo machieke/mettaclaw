@@ -10,8 +10,8 @@ SRC_DIR = ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from runtime.adapters.skill_static_v1 import StaticSkillCatalogV1
-from runtime.contracts.skill_v1 import SkillCall
+from skill.static_skill_v1 import StaticSkillCatalogV1
+from capability_types.skill_v1 import SkillCall
 
 
 class _FakeOrchestrator:
@@ -30,22 +30,9 @@ class _FakeOrchestrator:
         self.calls.append(("memory_remember", str(content or ""), str(time_text or "")))
         return f"REMEMBER:{content}:{time_text}"
 
-    def policy_show(self, user_msg=""):
-        self.calls.append(("policy_show", str(user_msg or "")))
-        return "POLICY:show"
-
-    def policy_mutate(self, action, role="", capability="", user="", user_msg="", max_send_chars=None):
-        self.calls.append(
-            (
-                "policy_mutate",
-                str(action or ""),
-                str(role or ""),
-                str(capability or ""),
-                str(user or ""),
-                str(user_msg or ""),
-            )
-        )
-        return f"POLICY:{action}:{role}:{capability}:{user}"
+    def search(self, query_text, max_results=10):
+        self.calls.append(("search", str(query_text or ""), int(max_results)))
+        return f"SEARCH:{query_text}:{max_results}"
 
 
 class SkillStaticAdapterV1Tests(unittest.TestCase):
@@ -72,15 +59,17 @@ class SkillStaticAdapterV1Tests(unittest.TestCase):
         self.assertIn("read-file", names)
         self.assertIn("write-file", names)
         self.assertIn("append-file", names)
+        self.assertNotIn("policy-show", names)
+        self.assertNotIn("policy-set-role", names)
 
     def test_search_and_episodes_route_without_fallback(self):
-        adapter = StaticSkillCatalogV1()
-        adapter._search_text = lambda query: f"SEARCH:{query}"
+        adapter, fake = self._adapter_with_fake_orchestrator()
         adapter._episodes_around = lambda needle, k: f"EPISODES:{needle}:{k}"
 
-        searched = adapter.invoke(SkillCall(name="search", args=["omega"]), context={})
+        searched = adapter.invoke(SkillCall(name="search", args=["omega"]), context={"source_channel": "irc"})
         self.assertTrue(searched.ok)
-        self.assertEqual(searched.output, "SEARCH:omega")
+        self.assertEqual(searched.output, "SEARCH:omega:10")
+        self.assertIn(("search", "omega", 10), fake.calls)
 
         episodes = adapter.invoke(
             SkillCall(name="episodes", args=["2026-04-08 00:00:00", "5"]),
@@ -150,33 +139,24 @@ class SkillStaticAdapterV1Tests(unittest.TestCase):
         self.assertEqual(result.output, "REMEMBER:note:2026-04-08 00:00:00 UTC")
         self.assertIn(("memory_remember", "note", "2026-04-08 00:00:00 UTC"), fake.calls)
 
-    def test_policy_show_and_mutate_map_to_orchestrator(self):
+    def test_policy_skills_fallback_when_not_exposed(self):
         adapter, fake = self._adapter_with_fake_orchestrator()
         shown = adapter.invoke(
             SkillCall(name="policy-show", args=[]),
             context={"user_msg": "alice: policy show"},
         )
-        self.assertTrue(shown.ok)
-        self.assertEqual(shown.output, "POLICY:show")
-        self.assertIn(("policy_show", "alice: policy show"), fake.calls)
+        self.assertFalse(shown.ok)
+        self.assertEqual(shown.output, "")
+        self.assertTrue(shown.metadata.get("fallback"))
 
         mutated = adapter.invoke(
             SkillCall(name="policy-set-role", args=["bob", "trusted-user"]),
             context={"user_msg": "alice: policy set-role bob trusted-user"},
         )
-        self.assertTrue(mutated.ok)
-        self.assertEqual(mutated.output, "POLICY:set-role:trusted-user::bob")
-        self.assertIn(
-            (
-                "policy_mutate",
-                "set-role",
-                "trusted-user",
-                "",
-                "bob",
-                "alice: policy set-role bob trusted-user",
-            ),
-            fake.calls,
-        )
+        self.assertFalse(mutated.ok)
+        self.assertEqual(mutated.output, "")
+        self.assertTrue(mutated.metadata.get("fallback"))
+        self.assertEqual(fake.calls, [])
 
     def test_unsupported_skill_returns_fallback_metadata(self):
         adapter, _ = self._adapter_with_fake_orchestrator()

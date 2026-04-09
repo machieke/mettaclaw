@@ -15,26 +15,29 @@
    (read-file (library mettaclaw ./memory/prompt.txt)))
 
 (= (getHistory)
-   (let $ret (read-file (library mettaclaw ./memory/history.metta))
-        (last_chars $ret (maxHistory))))
+   (dispatch_default memory.getHistory (maxHistory)))
 
 (= (addToHistory $lastmessage $response $sexpr $msgnew)
-   (if $msgnew
-       (if (== (get-state &error) ())
-           (appendToHistory ((get_time_as_string) (newline) "HUMAN_MESSAGE: " $lastmessage (newline) $response (newline)))
-           (appendToHistory ((get_time_as_string) (newline) "HUMAN_MESSAGE: " $lastmessage (newline) $response (newline) ERROR_FEEDBACK: (get-state &error))))
-       (if (== (get-state &error) ())
-           (appendToHistory ((get_time_as_string) (newline) $response (newline)))
-           (appendToHistory ((get_time_as_string) (newline) $response (newline) ERROR_FEEDBACK: (get-state &error))))))
+   (dispatch_default
+    memory.addToHistory
+    (string-safe $lastmessage)
+    (string-safe $response)
+    (string-safe (swrite $sexpr))
+    $msgnew
+    (get-state &error)))
 
 (= (appendToHistory $addition)
-   (append-file (library mettaclaw ./memory/history.metta) (swrite $addition)))
+   (dispatch_default memory.appendToHistory (swrite $addition)))
 
 (= (remember $str)
-   (py-call (lib_chromadb.remember $str (useGPTEmbedding (string-safe $str)) (get_time_as_string))))
+   (let* (($text (string-safe $str))
+          ($time (get_time_as_string)))
+     (dispatch_default memory.remember $text $time)))
 
 (= (query $str)
-   (py-call (lib_chromadb.query (useGPTEmbedding (string-safe $str)) (maxRecallItems))))
+   (let* (($text (string-safe $str))
+          ($k (maxRecallItems)))
+     (dispatch_default memory.query $text $k)))
 
 (= (episodes $time)
-   (py-call (helper.around_time $time (maxEpisodeRecallLines))))
+   (dispatch_default memory.episodes $time (maxEpisodeRecallLines)))

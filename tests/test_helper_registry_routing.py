@@ -9,11 +9,11 @@ SRC_DIR = ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-import helper
+import runtime as helper
 from runtime import orchestrator
-from runtime.contracts.authz_v1 import AuthZDecision
-from runtime.contracts.llm_v1 import LLMResponse
-from runtime.contracts.skill_v1 import SkillArgument, SkillDescriptor, SkillResult
+from capability_types.authz_v1 import AuthZDecision
+from capability_types.llm_v1 import LLMResponse
+from capability_types.skill_v1 import SkillArgument, SkillDescriptor, SkillResult
 from runtime.registry import register_component, reset_global_registry
 
 
@@ -55,8 +55,23 @@ class HelperRegistryRoutingTests(unittest.TestCase):
             component_id = "helper-routing-fake-memory"
             api_version = "1.0.0"
 
+            def getHistory(self, max_chars=30000):
+                return "HELPER-HISTORY"
+
+            def addToHistory(self, lastmessage, response, sexpr="", msgnew=False, error_feedback=""):
+                return True
+
+            def appendToHistory(self, addition):
+                return True
+
             def remember(self, content, time_text=""):
                 return "helper-memory-id"
+
+            def query(self, query_text, k=20):
+                return f"HELPER-MEM:{query_text}:{k}"
+
+            def episodes(self, needle_time_str, k=20):
+                return ""
 
             def query_rows(self, query_text, k):
                 return []
@@ -241,7 +256,7 @@ class HelperRegistryRoutingTests(unittest.TestCase):
         )
         self.assertIn("Invalid arguments for skill 'query'", out)
 
-    def test_helper_execute_skill_command_uses_fallback_in_legacy_mode(self):
+    def test_helper_execute_skill_command_stays_typed_when_legacy_mode_env_is_set(self):
         os.environ["METTACLAW_RUNTIME_MODE"] = "legacy"
         orchestrator.reset_runtime_state()
         out = helper.execute_skill_command(
@@ -249,13 +264,13 @@ class HelperRegistryRoutingTests(unittest.TestCase):
             user_msg="alice: run",
             source_channel="irc",
         )
-        self.assertEqual(out, helper.SKILL_FALLBACK_SENTINEL)
+        self.assertEqual(out, "HELPER-SKILL:hello")
 
-    def test_helper_get_skills_text_uses_legacy_catalog_in_legacy_mode(self):
+    def test_helper_get_skills_text_stays_typed_when_legacy_mode_env_is_set(self):
         os.environ["METTACLAW_RUNTIME_MODE"] = "legacy"
         text = helper.get_skills_text()
-        self.assertIn('(remember "text")', text)
-        self.assertIn('(send "text")', text)
+        self.assertIn("- query(text): Helper query capability=query", text)
+        self.assertIn("- send(text): Helper send capability=send", text)
 
 
 if __name__ == "__main__":

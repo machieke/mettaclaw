@@ -82,6 +82,11 @@ python3 "$tmp_py_file" "$tmp_channel_file" "$tmp_token_file" </dev/tty
 
 channel="$(cat "$tmp_channel_file")"
 token="$(cat "$tmp_token_file")"
+shared_secret="$(python3 - <<'PY'
+import secrets
+print(secrets.token_hex(12))
+PY
+)"
 
 printf '%s\n' \
   '============================================' \
@@ -90,6 +95,10 @@ printf '%s\n' \
   'Please go to https://webchat.quakenet.org/' \
   'and enter your name and channel.' \
    '' \
+  'Authentication is enabled with a startup shared secret.' \
+  'After the bot joins, register your controlling user in IRC with:' \
+  "  auth ${shared_secret}" \
+  '' \
   'Stop OmegaClaw:' \
   '  docker stop omegaclaw' \
   '' \
@@ -114,5 +123,8 @@ docker run -d -it \
   --tmpfs /run:size=16m,mode=755 \
   --tmpfs /var/tmp:size=64m,mode=1777 \
   -e OPENAI_API_KEY="$token" \
+  -e PYTHONPATH="/PeTTa/repos/mettaclaw/src" \
+  -e METTACLAW_AUTH_REQUIRED=true \
+  -e METTACLAW_AUTH_SECRET="$shared_secret" \
   jazzbox35/omegaclaw:test \
   "$channel"

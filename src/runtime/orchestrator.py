@@ -6,49 +6,40 @@ import re
 import shlex
 import threading
 
-from .contracts.authz_v1 import AuthZDecision
-from .contracts.llm_v1 import LLMRequest
-from .contracts.skill_v1 import SkillCall, SkillResult
+from capability_types.authz_v1 import AuthZDecision
+from capability_types.llm_v1 import LLMRequest
+from capability_types.skill_v1 import SkillCall, SkillResult
+from .defaults import get_default
 from .interfaces import (
     INTERFACE_AUTHN,
     INTERFACE_AUTHZ,
     INTERFACE_COMMCHANNEL,
     INTERFACE_LLM,
     INTERFACE_MEMORY,
+    INTERFACE_SEARCH,
     INTERFACE_SKILL,
     normalize_interface_name,
 )
 from .loader import load_components
 from .registry import ComponentNotFoundError, get_global_registry
+from .versioning import parse_semver
 
-try:
-    import capabilities_runtime
-except Exception:
-    capabilities_runtime = None
-
-try:
-    import auth_runtime
-except Exception:
-    auth_runtime = None
-
-try:
-    import policy_enforcement
-except Exception:
-    policy_enforcement = None
+from . import policy_enforcement
 
 _ORCHESTRATOR_LOCK = threading.Lock()
 _ORCHESTRATOR_READY = False
 _ORCHESTRATOR_ERRORS = {}
 _COMPONENT_CACHE = {}
 _POLICY_COMMAND_HEAD_RE = re.compile(r"^\s*policy\b", re.IGNORECASE)
+_LLM_ATOM_WRAPPER_RE = re.compile(r"^(?:Atom|Symbol)\((.+)\)$", re.IGNORECASE)
 
 
 def runtime_mode():
-    return str(os.getenv("METTACLAW_RUNTIME_MODE", "legacy") or "").strip().lower()
+    return "registry"
 
 
 def is_registry_mode():
-    return runtime_mode() == "registry"
+    return True
 
 
 def _component_env_key(interface_name):
@@ -66,8 +57,6 @@ def reset_runtime_state():
 
 def initialize(force_reload=False):
     global _ORCHESTRATOR_READY, _ORCHESTRATOR_ERRORS
-    if not is_registry_mode():
-        return False
     with _ORCHESTRATOR_LOCK:
         if _ORCHESTRATOR_READY and not force_reload:
             return True
@@ -89,16 +78,19 @@ def loader_errors():
         return dict(_ORCHESTRATOR_ERRORS)
 
 
-def _resolve_component(interface_name):
+def _resolve_component(interface_name, component_id=""):
     iface = normalize_interface_name(interface_name)
+    explicit_component = str(component_id or "").strip().lower()
+    env_component = str(os.getenv(_component_env_key(iface), "") or "").strip().lower()
+    target_component = explicit_component or env_component
+    cache_key = f"{iface}:{target_component or '*'}"
     with _ORCHESTRATOR_LOCK:
-        if iface in _COMPONENT_CACHE:
-            return _COMPONENT_CACHE.get(iface)
+        if cache_key in _COMPONENT_CACHE:
+            return _COMPONENT_CACHE.get(cache_key)
 
     registry = get_global_registry()
-    preferred = str(os.getenv(_component_env_key(iface), "") or "").strip().lower()
     try:
-        entry = registry.resolve(iface, component_id=preferred if preferred else "")
+        entry = registry.resolve(iface, component_id=target_component if target_component else "")
     except ComponentNotFoundError:
         return None
     try:
@@ -107,19 +99,87 @@ def _resolve_component(interface_name):
         return None
 
     with _ORCHESTRATOR_LOCK:
-        _COMPONENT_CACHE[iface] = instance
+        _COMPONENT_CACHE[cache_key] = instance
     return instance
 
 
+def _normalize_component_token(value):
+    raw = str(value or "").strip()
+    for _ in range(2):
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {"'", '"'}:
+            raw = raw[1:-1].strip()
+    wrapped = _LLM_ATOM_WRAPPER_RE.match(raw)
+    if wrapped:
+        raw = wrapped.group(1).strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {"'", '"'}:
+            raw = raw[1:-1].strip()
+    return str(raw or "").strip().lower()
+
+
+def _resolve_llm_component_id(provider_hint):
+    token = _normalize_component_token(os.getenv("METTACLAW_PROVIDER", ""))
+    if not token:
+        token = _normalize_component_token(provider_hint)
+    if not token:
+        return ""
+
+    registry = get_global_registry()
+    for entry in registry.list_components(interface_name=INTERFACE_LLM, api_major=1):
+        descriptor = getattr(entry, "descriptor", None)
+        if descriptor is None:
+            continue
+        component_id = _normalize_component_token(getattr(descriptor, "component_id", ""))
+        if token == component_id:
+            return component_id
+
+        metadata = dict(getattr(descriptor, "metadata", {}) or {})
+        aliases = list(metadata.get("provider_aliases", []) or [])
+        for alias in aliases:
+            if token == _normalize_component_token(alias):
+                return component_id
+    return token
+
+
 def _ensure_active_channel(source_channel):
-    if capabilities_runtime is None:
-        return str(source_channel or "").strip().lower()
-    channel = capabilities_runtime._normalize_commchannel(source_channel)
+    from .dispatch.commchannel import get_active_channel, set_active_channel
+
+    channel = str(source_channel or "").strip().lower()
     if not channel:
-        channel = capabilities_runtime.get_active_commchannel_name()
+        channel = str(get_active_channel() or "").strip().lower()
+    if not channel:
+        channel = str(os.getenv("METTACLAW_COMMCHANNEL", "") or "").strip().lower()
+    if not channel:
+        channel = str(get_default(INTERFACE_COMMCHANNEL, auto_load=True) or "").strip().lower()
     if channel:
-        capabilities_runtime.set_active_commchannel(channel)
+        set_active_channel(channel)
     return str(channel or "").strip().lower()
+
+
+def _balance_parentheses(text):
+    value = str(text or "")
+    depth = 0
+    in_string = False
+    escaped = False
+    for ch in value:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth < 0:
+                return value
+    if depth > 0:
+        value = value + (")" * depth)
+    return value
 
 
 def _shorten_text(text, max_chars):
@@ -151,11 +211,6 @@ def _resolved_max_send_chars(max_send_chars=None):
 
 
 def _policy_actor_and_channel(user_msg):
-    if capabilities_runtime is not None and hasattr(capabilities_runtime, "_policy_actor_and_channel"):
-        try:
-            return capabilities_runtime._policy_actor_and_channel(user_msg)
-        except Exception:
-            pass
     actor = "unknown"
     text = str(user_msg or "").strip()
     if ": " in text:
@@ -166,11 +221,6 @@ def _policy_actor_and_channel(user_msg):
 
 
 def _split_sender_and_text(msg):
-    if capabilities_runtime is not None and hasattr(capabilities_runtime, "_split_sender_and_text"):
-        try:
-            return capabilities_runtime._split_sender_and_text(msg)
-        except Exception:
-            pass
     text = str(msg or "").strip()
     if ": " in text:
         head, tail = text.split(": ", 1)
@@ -226,11 +276,6 @@ def _dispatch_to_channel(channel, msg):
             return True
         except Exception:
             pass
-    if capabilities_runtime is not None and hasattr(capabilities_runtime, "_dispatch_to_channel"):
-        try:
-            return bool(capabilities_runtime._dispatch_to_channel(target, msg))
-        except Exception:
-            return False
     return False
 
 
@@ -336,8 +381,6 @@ def _execute_policy_command(command, user_msg, parsed_max):
         shown = policy_show(user_msg=user_msg, max_send_chars=parsed_max)
         if shown is not None:
             return shown
-        if capabilities_runtime is not None and hasattr(capabilities_runtime, "policy_show"):
-            return capabilities_runtime.policy_show(user_msg=user_msg, max_send_chars=parsed_max)
         return _shorten_text("Policy show unavailable.", parsed_max)
     mutated = policy_mutate(
         action=command.get("action", ""),
@@ -349,29 +392,91 @@ def _execute_policy_command(command, user_msg, parsed_max):
     )
     if mutated is not None:
         return mutated
-    if capabilities_runtime is not None and hasattr(capabilities_runtime, "policy_mutate"):
-        return capabilities_runtime.policy_mutate(
-            action=command.get("action", ""),
-            role=command.get("role", ""),
-            capability=command.get("capability", ""),
-            user=command.get("user", ""),
-            user_msg=user_msg,
-            max_send_chars=parsed_max,
-        )
     return _shorten_text("Policy mutate unavailable.", parsed_max)
 
 
+def _ordered_skill_component_ids():
+    forced = str(os.getenv(_component_env_key(INTERFACE_SKILL), "") or "").strip().lower()
+    if forced:
+        return [forced]
+
+    registry = get_global_registry()
+    entries = registry.list_components(interface_name=INTERFACE_SKILL, api_major=1)
+
+    def _priority(entry):
+        raw = (getattr(entry, "descriptor", None) and (entry.descriptor.metadata or {}).get("priority", 0)) or 0
+        try:
+            return int(str(raw).strip())
+        except Exception:
+            return 0
+
+    ordered = sorted(
+        entries,
+        key=lambda entry: (
+            _priority(entry),
+            parse_semver(str(getattr(entry.descriptor, "api_version", "1.0.0") or "1.0.0")),
+            str(getattr(entry.descriptor, "component_id", "") or "").strip().lower(),
+        ),
+        reverse=True,
+    )
+    ids = []
+    seen = set()
+    for entry in ordered:
+        component_id = str(getattr(entry.descriptor, "component_id", "") or "").strip().lower()
+        if not component_id or component_id in seen:
+            continue
+        seen.add(component_id)
+        ids.append(component_id)
+    return ids
+
+
+def _skill_providers():
+    providers = []
+    for component_id in _ordered_skill_component_ids():
+        provider = _resolve_component(INTERFACE_SKILL, component_id=component_id)
+        if provider is None:
+            continue
+        if not hasattr(provider, "list_skills") or not hasattr(provider, "invoke"):
+            continue
+        providers.append(provider)
+    return providers
+
+
 def _skill_descriptors():
-    skill_provider = _resolve_component(INTERFACE_SKILL)
-    if skill_provider is None or not hasattr(skill_provider, "list_skills"):
-        return []
-    try:
-        listed = skill_provider.list_skills()
-    except Exception:
-        return []
-    if not isinstance(listed, (list, tuple)):
-        return []
-    return list(listed)
+    out = []
+    seen = set()
+    for provider in _skill_providers():
+        try:
+            listed = provider.list_skills()
+        except Exception:
+            continue
+        if not isinstance(listed, (list, tuple)):
+            continue
+        for item in listed:
+            name = str(getattr(item, "name", "") or "").strip().lower()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            out.append(item)
+    return out
+
+
+def _skill_provider_and_descriptor(skill_name):
+    target = str(skill_name or "").strip().lower()
+    if not target:
+        return None, None
+    for provider in _skill_providers():
+        try:
+            listed = provider.list_skills()
+        except Exception:
+            continue
+        if not isinstance(listed, (list, tuple)):
+            continue
+        for item in listed:
+            name = str(getattr(item, "name", "") or "").strip().lower()
+            if name == target:
+                return provider, item
+    return None, None
 
 
 def _registered_skill_names():
@@ -450,12 +555,12 @@ def execute_skill_command(command_text, user_msg="", source_channel=""):
         return None
 
     initialize()
-    skill_provider = _resolve_component(INTERFACE_SKILL)
-    if skill_provider is None or not hasattr(skill_provider, "invoke"):
-        return None
-
     name, args = _parse_skill_command(command_text)
     if not name:
+        return None
+
+    skill_provider, matched_descriptor = _skill_provider_and_descriptor(name)
+    if skill_provider is None:
         return None
 
     requested_channel = _ensure_active_channel(source_channel)
@@ -463,13 +568,7 @@ def execute_skill_command(command_text, user_msg="", source_channel=""):
     effective_channel = parsed_channel or requested_channel
 
     required_capability = ""
-    matched_descriptor = None
-    for item in _skill_descriptors():
-        item_name = str(getattr(item, "name", "") or "").strip().lower()
-        if item_name == name:
-            matched_descriptor = item
-            required_capability = str(getattr(item, "required_capability", "") or "").strip().lower()
-            break
+    required_capability = str(getattr(matched_descriptor, "required_capability", "") or "").strip().lower()
     if matched_descriptor is not None:
         descriptor_args = list(getattr(matched_descriptor, "args", []) or [])
         required_names = [str(getattr(arg, "name", "") or "").strip() for arg in descriptor_args if bool(getattr(arg, "required", True))]
@@ -541,7 +640,7 @@ def _policy_denied_reply(decision, max_send_chars, actor="unknown"):
 
 
 def receive_and_filter(source_channel):
-    """Registry-mode receive/auth flow.
+    """Registry-mode receive/auth compatibility wrapper.
 
     Returns:
       - str payload when successfully processed (including "")
@@ -550,55 +649,9 @@ def receive_and_filter(source_channel):
     if not is_registry_mode():
         return None
 
-    initialize()
-    channel = _ensure_active_channel(source_channel)
-    commchannel = _resolve_component(INTERFACE_COMMCHANNEL)
-    authn = _resolve_component(INTERFACE_AUTHN)
-    if commchannel is None or authn is None:
-        return None
+    from .dispatch.commchannel import receive_and_filter as dispatch_receive_and_filter
 
-    try:
-        if hasattr(commchannel, "start"):
-            commchannel.start()
-    except Exception:
-        pass
-
-    try:
-        polled = commchannel.poll()
-    except Exception:
-        return None
-
-    messages = []
-    if isinstance(polled, (list, tuple)):
-        messages = [str(msg or "").strip() for msg in polled if str(msg or "").strip()]
-    elif polled not in (None, ""):
-        messages = [str(polled).strip()]
-    if not messages:
-        return ""
-
-    raw_payload = " | ".join(messages)
-    try:
-        authn_result = authn.authenticate(raw_payload, channel)
-    except Exception:
-        return None
-    accepted_payload = str(getattr(authn_result, "accepted_payload", "") or "")
-    if not accepted_payload:
-        return ""
-
-    if auth_runtime is not None and capabilities_runtime is not None:
-        try:
-            user, reg_channel = auth_runtime.consume_registration_event()
-            capabilities_runtime.sync_policy_bootstrap_admin(user, reg_channel)
-        except Exception:
-            pass
-
-    try:
-        if intercept_policy_command(accepted_payload, channel):
-            return ""
-    except Exception:
-        return None
-
-    return accepted_payload
+    return dispatch_receive_and_filter(component_id="", source_channel=source_channel)
 
 
 def intercept_policy_command(user_msg="", source_channel="", max_send_chars=None):
@@ -635,7 +688,7 @@ def intercept_policy_command(user_msg="", source_channel="", max_send_chars=None
 
 
 def send_message(text, source_channel=""):
-    """Registry-mode outbound channel dispatch.
+    """Registry-mode outbound channel compatibility wrapper.
 
     Returns:
       - bool when handled in registry mode
@@ -643,12 +696,10 @@ def send_message(text, source_channel=""):
     """
     if not is_registry_mode():
         return None
-    initialize()
-    channel = _ensure_active_channel(source_channel)
-    try:
-        return bool(_dispatch_to_channel(channel, str(text or "")))
-    except Exception:
-        return None
+
+    from .dispatch.commchannel import send_message as dispatch_send_message
+
+    return dispatch_send_message(component_id="", text=text, source_channel=source_channel)
 
 
 def call_llm(prompt, model_name="", max_tokens=6000, effort="medium", provider=""):
@@ -662,7 +713,16 @@ def call_llm(prompt, model_name="", max_tokens=6000, effort="medium", provider="
         return None
 
     initialize()
-    llm = _resolve_component(INTERFACE_LLM)
+    forced_component = str(os.getenv(_component_env_key(INTERFACE_LLM), "") or "").strip().lower()
+    provider_component_id = _resolve_llm_component_id(provider)
+
+    llm = None
+    if forced_component:
+        llm = _resolve_component(INTERFACE_LLM)
+    else:
+        llm = _resolve_component(INTERFACE_LLM, component_id=provider_component_id)
+        if llm is None:
+            llm = _resolve_component(INTERFACE_LLM)
     if llm is None or not hasattr(llm, "generate"):
         return None
     try:
@@ -671,7 +731,7 @@ def call_llm(prompt, model_name="", max_tokens=6000, effort="medium", provider="
             model=str(model_name or "gpt-5.4"),
             max_output_tokens=int(max_tokens),
             reasoning_effort=str(effort or "medium"),
-            metadata={"provider": str(provider or "")},
+            metadata={"provider": str(provider_component_id or "")},
         )
         response = llm.generate(request)
         return str(getattr(response, "text", response) or "")
@@ -725,6 +785,22 @@ def memory_query(query_text, k=20):
         return None
 
 
+def search(query_text, max_results=10, component_id=""):
+    """Registry-mode search query compatibility wrapper.
+
+    Returns:
+      - str search output when handled in registry mode
+      - None when fallback should use legacy behavior
+    """
+    from .dispatch.search import dispatch_search
+
+    return dispatch_search(
+        component_id=component_id,
+        query_text=query_text,
+        max_results=max_results,
+    )
+
+
 def normalize_skill_output(s, user_msg="", msg_new=False, max_send_chars=None):
     """Registry-mode skill-output normalization and AuthZ enforcement.
 
@@ -743,10 +819,7 @@ def normalize_skill_output(s, user_msg="", msg_new=False, max_send_chars=None):
         return None
 
     parsed_max = _resolved_max_send_chars(max_send_chars)
-    if capabilities_runtime is not None and hasattr(capabilities_runtime, "balance_parentheses"):
-        normalized = capabilities_runtime.balance_parentheses(str(s or ""))
-    else:
-        normalized = str(s or "")
+    normalized = _balance_parentheses(str(s or ""))
 
     def _decide(capability_name, actor, channel, target=""):
         return authz.decide(

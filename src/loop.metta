@@ -3,54 +3,60 @@
 (= (LLM) (empty))
 (= (maxOutputToken) (empty))
 (= (reasoningMode) (empty))
-(= (provider) (py-call (helper.get_env_text "METTACLAW_PROVIDER" "OpenAI")))
+(= (provider) (py-call (runtime.get_env_text "METTACLAW_PROVIDER" "OpenAI")))
 
 (= (initLoop)
    (progn (configure maxLoops 50) ;20
           (configure sleepInterval 1) ;10
           (configure LLM gpt-5.4)
           (configure maxOutputToken 6000)
-          (configure reasoningMode (py-call (helper.get_env_text "METTACLAW_REASONING_MODE" "medium")))
+          (configure reasoningMode (py-call (runtime.get_env_text "METTACLAW_REASONING_MODE" "medium")))
           (change-state! &prevmsg "")
           (change-state! &current_user_msg "")
           (change-state! &lastresults "")
           (change-state! &loops (maxLoops))))
 
 (= (getContext)
-   (string-safe (py-str ("PROMPT: " (getPrompt) " SKILLS: " (getSkills)
-                         " OUTPUT_FORMAT: Output a ((skillName1 args1) (skillName2 args2) (skillName3 args3) (skillName4 args4) (skillName5 args5)) S-expression of up to 5 sexpr commands, double-check the parentheses it must be (cmd1 ... cmdn)!"
-                         " each arg is an explicit string hence needs quotes, and variables are forbidden!"
-                         " LAST_SKILL_USE_RESULTS: " (last_chars (get-state &lastresults) (maxFeedback)) " HISTORY: " (getHistory) " TIME: " (get_time_as_string)))))
+   (py-call (runtime.build_context_text)))
 
 (= (HandleError $msg $cmd $sexpr)
    (case $sexpr (((Error $a $b) (let $new (append (get-state &error) (($msg $cmd)))
                                           (change-state! &error $new)))
                  ($else $sexpr))))
 
+(= (isNoMessage $msg)
+   (or (== $msg __NO_MESSAGE__)
+       (or (== $msg "__NO_MESSAGE__")
+           (or (== $msg _quote_)
+               (or (== $msg "_quote_")
+                   (or (== $msg "\"__NO_MESSAGE__\"")
+                       (== $msg "\"_quote_\"")))))))
+
 (= (mettaclaw)
    (mettaclaw 1))
 (= (mettaclaw $k)
-   (progn (if (== $k 1) (progn (initLoop)
+          (progn (if (== $k 1) (progn (initLoop)
                                (initMemory)
                                (initChannels))
                         (change-state! &loops (- (get-state &loops) 1)))
           (let $prompt (getContext)
                (progn (println! (---------iteration $k))
-                      (let* (($msgrcv (string-safe (repr (receive))))
+                      (let* (($msgrcv_raw (string-safe (receive)))
+                             ($msgrcv (if (isNoMessage $msgrcv_raw) "" $msgrcv_raw))
                              ($msgnew (prog1 (and (> (string_length $msgrcv) 0) (!= $msgrcv (get-state &prevmsg)))
                                              (if (> (string_length $msgrcv) 0) (change-state! &prevmsg $msgrcv) _)))
                              ($msg (get-state &prevmsg))
                              ($_ (change-state! &current_user_msg $msg))
                              ($_ (if (and (> $k 1) $msgnew)
                                      (change-state! &loops (maxLoops)) _)))
-                            (if (> (get-state &loops) 0)
+                            (if $msgnew
                                 (let* (($lastmessage (HUMAN-LAST-MSG: $msg
                                                       MESSAGE-IS-NEW: $msgnew))
                                        ($_ (println! $lastmessage))
                                        ($send (py-str ($prompt $lastmessage)))
                                        ($_ (println! (CHARS_SENT: (string_length $send) $send)))
                                        ($respi (callLLM $send))
-                                       ($resp (py-call (helper.normalize_skill_output $respi $msg $msgnew)))
+                                       ($resp (py-call (runtime.normalize_skill_output $respi $msg $msgnew)))
                                        ($response (if (== "(" (first_char $resp)) $resp (progn (println! $resp) (repr (REMEMBER:OUTPUT_NOTHING_ELSE_THAN: ((skill arg) ...))))))
                                        ($sexpr (catch (sread $response)))
                                        ($_ (change-state! &error ()))
@@ -60,7 +66,7 @@
                                         (RESULTS:
                                          (collapse
                                           (let $s (superpose $sexpr)
-                                               (let $routed (py-call (helper.execute_skill_command (repr $s) (get-state &current_user_msg) (commchannel)))
+                                               (let $routed (py-call (runtime.execute_skill_command (repr $s) (get-state &current_user_msg) (commchannel)))
                                                     (COMMAND_RETURN:
                                                      ($s
                                                       (if (== $routed "__FALLBACK_EVAL__")

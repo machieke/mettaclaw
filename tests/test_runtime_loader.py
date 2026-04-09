@@ -10,7 +10,7 @@ if str(SRC_DIR) not in sys.path:
 
 from runtime import interfaces
 from runtime.loader import load_components
-from runtime.registry import get_global_registry, reset_global_registry
+from runtime.registry import ComponentNotFoundError, get_global_registry, reset_global_registry
 
 
 class RuntimeLoaderTests(unittest.TestCase):
@@ -27,23 +27,57 @@ class RuntimeLoaderTests(unittest.TestCase):
             found = registry.resolve(interface_name, api_major=1)
             self.assertEqual(found.descriptor.api_major(), 1)
 
-        skill_provider = registry.resolve("skill").create()
-        skills = skill_provider.list_skills()
-        self.assertTrue(skills)
-        names = {str(getattr(item, "name", "") or "") for item in skills}
+        irc = registry.resolve("commchannel", component_id="irc", api_major=1)
+        mattermost = registry.resolve("commchannel", component_id="mattermost", api_major=1)
+        self.assertEqual(irc.descriptor.component_id, "irc")
+        self.assertEqual(mattermost.descriptor.component_id, "mattermost")
+        with self.assertRaises(ComponentNotFoundError):
+            registry.resolve("commchannel", component_id="runtime-dispatcher", api_major=1)
+        search = registry.resolve("search", component_id="duckduckgo", api_major=1)
+        self.assertEqual(search.descriptor.component_id, "duckduckgo")
+
+        skill_entries = registry.list_components(interface_name="skill", api_major=1)
+        self.assertTrue(skill_entries)
+        component_ids = {
+            str(getattr(entry.descriptor, "component_id", "") or "").strip().lower() for entry in skill_entries
+        }
+        self.assertIn("messaging", component_ids)
+        self.assertIn("searching", component_ids)
+        self.assertIn("memory", component_ids)
+        self.assertIn("execution", component_ids)
+        self.assertIn("filesystem", component_ids)
+        self.assertIn("expression", component_ids)
+
+        names = set()
+        for entry in skill_entries:
+            provider = entry.create()
+            listed = provider.list_skills()
+            self.assertTrue(isinstance(listed, (list, tuple)))
+            for item in listed:
+                name = str(getattr(item, "name", "") or "").strip()
+                if name:
+                    names.add(name)
+        self.assertIn("send", names)
+        self.assertIn("search", names)
+        self.assertIn("remember", names)
+        self.assertIn("query", names)
+        self.assertIn("episodes", names)
+        self.assertIn("pin", names)
         self.assertIn("shell", names)
         self.assertIn("read-file", names)
         self.assertIn("write-file", names)
         self.assertIn("append-file", names)
+        self.assertIn("metta", names)
+        self.assertNotIn("policy-show", names)
 
     def test_missing_module_is_reported_when_not_strict(self):
-        loaded, errors = load_components(modules=("runtime.adapters.does_not_exist",), strict=False)
+        loaded, errors = load_components(modules=("does_not_exist",), strict=False)
         self.assertEqual(loaded, [])
-        self.assertIn("runtime.adapters.does_not_exist", errors)
+        self.assertIn("does_not_exist", errors)
 
     def test_missing_module_raises_when_strict(self):
         with self.assertRaises(ModuleNotFoundError):
-            load_components(modules=("runtime.adapters.does_not_exist",), strict=True)
+            load_components(modules=("does_not_exist",), strict=True)
 
 
 if __name__ == "__main__":

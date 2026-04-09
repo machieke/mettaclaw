@@ -1,5 +1,5 @@
 (= (getSkills)
-   (py-call (helper.get_skills_text)))
+   (py-call (runtime.get_skills_text)))
 
 
 (= (read-file $file)

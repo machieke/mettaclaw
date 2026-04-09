@@ -7,7 +7,7 @@ This document defines the versioned, self-registering runtime contracts introduc
 The contracts in this document correspond to:
 
 - `src/runtime/interfaces.py`
-- `src/runtime/contracts/*.py`
+- `src/capability_types/*.py`
 - `src/runtime/registry.py`
 - `src/runtime/orchestrator.py`
 
@@ -26,6 +26,7 @@ The contracts in this document correspond to:
 | `skill` | 1 | `list_skills`, `invoke` |
 | `llm` | 1 | `generate` |
 | `memory` | 1 | `remember`, `query_rows`, `query_text` |
+| `search` | 1 | `search` |
 | `authn` | 1 | `bootstrap`, `authenticate` |
 | `authz` | 1 | `decide`, `describe_policy`, `mutate` |
 
@@ -33,7 +34,7 @@ The contracts in this document correspond to:
 
 ### 1. `commchannel` (`CommChannelV1`)
 
-Defined in `src/runtime/contracts/commchannel_v1.py`.
+Defined in `src/capability_types/commchannel_v1.py`.
 
 Required members:
 
@@ -46,7 +47,7 @@ Required members:
 
 ### 2. `skill` (`SkillProviderV1`)
 
-Defined in `src/runtime/contracts/skill_v1.py`.
+Defined in `src/capability_types/skill_v1.py`.
 
 Data contracts:
 
@@ -66,7 +67,7 @@ Runtime behavior note:
 
 ### 3. `llm` (`LLMProviderV1`)
 
-Defined in `src/runtime/contracts/llm_v1.py`.
+Defined in `src/capability_types/llm_v1.py`.
 
 Data contracts:
 
@@ -79,7 +80,7 @@ Provider contract:
 
 ### 4. `memory` (`MemoryProviderV1`)
 
-Defined in `src/runtime/contracts/memory_v1.py`.
+Defined in `src/capability_types/memory_v1.py`.
 
 Data contracts:
 
@@ -91,9 +92,21 @@ Provider contract:
 - `query_rows(query_text: str, k: int) -> List[MemoryQueryHit]`
 - `query_text(query_text: str, k: int) -> str`
 
-### 5. `authn` (`AuthNProviderV1`)
+### 5. `search` (`SearchProviderV1`)
 
-Defined in `src/runtime/contracts/authn_v1.py`.
+Defined in `src/capability_types/search_v1.py`.
+
+Data contracts:
+
+- `SearchHit(title: str, url: str, snippet: str = "")`
+
+Provider contract:
+
+- `search(query_text: str, max_results: int = 10) -> List[SearchHit]`
+
+### 6. `authn` (`AuthNProviderV1`)
+
+Defined in `src/capability_types/authn_v1.py`.
 
 Data contracts:
 
@@ -104,9 +117,9 @@ Provider contract:
 - `bootstrap()`
 - `authenticate(raw_msg: str, source_channel: str) -> AuthNResult`
 
-### 6. `authz` (`AuthZProviderV1`)
+### 7. `authz` (`AuthZProviderV1`)
 
-Defined in `src/runtime/contracts/authz_v1.py`.
+Defined in `src/capability_types/authz_v1.py`.
 
 Data contracts:
 
@@ -162,6 +175,18 @@ Controlled by `METTACLAW_RUNTIME_MODE`:
 4. Enforce AuthZ on descriptor `required_capability` (when present).
 5. Invoke skill provider.
 6. If provider returns `metadata.fallback=true`, return fallback control (`None`) to legacy eval.
+
+## Runtime Default Selection API
+
+Defined in `src/runtime/defaults.py` and exported from `src/runtime/__init__.py`.
+
+- `runtime.getDefault(interface_name)` / `runtime.get_default(interface_name)`
+  - Returns explicit override from `METTACLAW_<INTERFACE>_COMPONENT` when present.
+  - Otherwise resolves the registry default for the interface by priority/version.
+- `runtime.setDefault(interface_name, component_id)` / `runtime.set_default(interface_name, component_id)`
+  - Validates component existence by interface (unless `validate=False`).
+  - Persists override to `METTACLAW_<INTERFACE>_COMPONENT`.
+  - Passing an empty component id clears override and falls back to resolved default.
 
 ## Source of Truth
 
