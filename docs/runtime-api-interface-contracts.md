@@ -1,193 +1,204 @@
-# Runtime API/Interface Contracts
+# Runtime Capability Contracts and MeTTa Dispatch Flow
 
-This document defines the versioned, self-registering runtime contracts introduced for MeTTaClaw.
+This document describes how capability interfaces are defined and versioned, how self-registering implementations are loaded, and how MeTTa dispatches to those implementations.
 
 ## Scope
 
-The contracts in this document correspond to:
+Primary source files:
 
-- `src/runtime/interfaces.py`
 - `src/capability_types/*.py`
+- `src/runtime/interfaces.py`
+- `src/runtime/versioning.py`
 - `src/runtime/registry.py`
+- `src/runtime/loader.py`
+- `src/runtime/defaults.py`
+- `src/runtime/dispatch/*.py`
 - `src/runtime/orchestrator.py`
+- `src/runtime/__init__.py`
+- `src/runtime.metta`
+- `src/llm.metta`
+- `src/memory.metta`
+- `src/search.metta`
+- `src/channels.metta`
+- `src/loop.metta`
+- `lib_mettaclaw.metta`
 
-## Versioning Model
+## 1) Capability Type Creation
 
-- Every interface is identified by a normalized lowercase name.
-- Contract versions use semantic versioning (`MAJOR.MINOR.PATCH`).
-- Compatibility is major-version based.
-- Current supported major for all runtime interfaces is `1`.
+Capability contracts are defined as v1 Python protocol modules under `src/capability_types/`.
 
-## Interface Catalog
+Each contract defines:
 
-| Interface ID | Supported Major | Required Methods (v1) |
-|---|---|---|
-| `commchannel` | 1 | `start`, `stop`, `poll`, `send` |
-| `skill` | 1 | `list_skills`, `invoke` |
-| `llm` | 1 | `generate` |
-| `memory` | 1 | `remember`, `query_rows`, `query_text` |
-| `search` | 1 | `search` |
-| `authn` | 1 | `bootstrap`, `authenticate` |
-| `authz` | 1 | `decide`, `describe_policy`, `mutate` |
+- required identity fields: `component_id`, `api_version`
+- required methods for that interface
+- optional request/response dataclasses for typed exchange
 
-## Interface Contracts (v1)
+Current interface ids are declared in `src/runtime/interfaces.py`:
 
-### 1. `commchannel` (`CommChannelV1`)
+- `commchannel`
+- `skill`
+- `llm`
+- `memory`
+- `search`
+- `authn`
+- `authz`
 
-Defined in `src/capability_types/commchannel_v1.py`.
+`src/runtime/interfaces.py` is also the canonical map for:
 
-Required members:
+- supported major version per interface (`SUPPORTED_INTERFACE_MAJORS`)
+- required method set per `(interface, major)` (`REQUIRED_INTERFACE_METHODS`)
 
-- `component_id: str`
-- `api_version: str`
-- `start()`
-- `stop()`
-- `poll() -> List[str]`
-- `send(text: str) -> bool`
+## 2) Versioning Rules
 
-### 2. `skill` (`SkillProviderV1`)
+Versioning is semantic (`MAJOR.MINOR.PATCH`) and parsed by `src/runtime/versioning.py`.
 
-Defined in `src/capability_types/skill_v1.py`.
+Compatibility rule:
 
-Data contracts:
+- registration is accepted only if component `api_version` major equals the runtime-supported major for that interface
+- today all interfaces support major `1`
 
-- `SkillArgument(name: str, required: bool = True, description: str = "")`
-- `SkillDescriptor(name: str, description: str, required_capability: str, args: List[SkillArgument], metadata: Dict[str, Any])`
-- `SkillCall(name: str, args: Sequence[str], metadata: Dict[str, Any])`
-- `SkillResult(output: str, ok: bool = True, metadata: Dict[str, Any])`
+This means a component registered as `2.x.y` for `llm` will be rejected until `SUPPORTED_INTERFACE_MAJORS["llm"]` is updated to `2`.
 
-Provider contract:
+## 3) Self-Registration Model
 
-- `list_skills() -> List[SkillDescriptor]`
-- `invoke(call: SkillCall, context: Dict[str, Any]) -> SkillResult`
+Components self-register via `@register_component(...)` in `src/runtime/registry.py`.
 
-Runtime behavior note:
+At import time, the decorator:
 
-- If `SkillResult.metadata["fallback"]` is truthy, orchestrator treats this as "not handled" and returns fallback control to legacy eval path.
+1. builds a `ComponentDescriptor` (`interface`, `component_id`, `api_version`, `description`, `metadata`)
+2. validates descriptor and contract compatibility
+3. inserts the registration into the global thread-safe registry
 
-### 3. `llm` (`LLMProviderV1`)
+Registration validation enforces:
 
-Defined in `src/capability_types/llm_v1.py`.
+- interface must be known
+- `component_id` must be non-empty
+- `api_version` must be valid semver
+- major must match the interface-supported major
+- no duplicate `(interface, component_id, api_version)`
 
-Data contracts:
+For class/object registrations, additional strict checks are applied:
 
-- `LLMRequest(prompt: str, model: str = "gpt-5.4", max_output_tokens: int = 6000, reasoning_effort: str = "medium", metadata: Dict[str, Any])`
-- `LLMResponse(text: str, provider: str = "", model: str = "", finish_reason: str = "", raw: Optional[Any] = None)`
+- class/object must expose `component_id` and `api_version`
+- declared values must match descriptor values
+- required interface methods must exist and be callable
 
-Provider contract:
+Factory functions remain allowed; strict method-shape checks are not applied to opaque callables because their produced object is not introspected at registration time.
 
-- `generate(request: LLMRequest) -> LLMResponse`
+## 4) Resolution and Selection
 
-### 4. `memory` (`MemoryProviderV1`)
+`ComponentRegistry.resolve(interface, component_id="", api_major=None)` selects a registration by:
 
-Defined in `src/capability_types/memory_v1.py`.
+1. `metadata.priority` (higher wins)
+2. semver (newer wins)
+3. component id lexicographic tie-breaker
 
-Data contracts:
+If `component_id` is omitted, the best implementation for that interface/major is selected.
 
-- `MemoryQueryHit(time_text: str, document: str, distance: float = 0.0)`
+Default component selection (`src/runtime/defaults.py`) works as:
 
-Provider contract:
+1. if `METTACLAW_<INTERFACE>_COMPONENT` is set, use it
+2. otherwise resolve the best registry entry using the sort order above
 
-- `remember(content: str, time_text: str = "") -> str`
-- `query_rows(query_text: str, k: int) -> List[MemoryQueryHit]`
-- `query_text(query_text: str, k: int) -> str`
+## 5) Loader and Discovery
 
-### 5. `search` (`SearchProviderV1`)
+`src/runtime/loader.py` discovers modules dynamically from interface package directories:
 
-Defined in `src/capability_types/search_v1.py`.
+- `src/llm/*.py`
+- `src/memory/*.py`
+- `src/skill/*.py`
+- `src/commchannel/*.py`
+- `src/search/*.py`
+- `src/authn/*.py`
+- `src/authz/*.py`
 
-Data contracts:
+Rules:
 
-- `SearchHit(title: str, url: str, snippet: str = "")`
+- package name must match interface id
+- files starting with `_` are ignored
+- subpackages are ignored
 
-Provider contract:
+`load_components()` imports discovered modules so decorator side effects can populate the registry.
 
-- `search(query_text: str, max_results: int = 10) -> List[SearchHit]`
+`force_reload=True` is supported and is important after a registry reset, because imported modules otherwise would not replay decorator side effects.
 
-### 6. `authn` (`AuthNProviderV1`)
+## 6) Dispatch Path from MeTTa
 
-Defined in `src/capability_types/authn_v1.py`.
+### Entry wiring
 
-Data contracts:
+`lib_mettaclaw.metta` imports:
 
-- `AuthNResult(accepted_payload: str, actor: str = "", channel: str = "", consumed: bool = False, authenticated: bool = False)`
+- Python runtime module: `./src/runtime/__init__.py`
+- MeTTa runtime wrappers: `./src/runtime.metta`
+- MeTTa capability wrappers: `./src/llm`, `./src/memory`, `./src/search`, `./src/channels`
 
-Provider contract:
+### Generic MeTTa dispatch wrappers
 
-- `bootstrap()`
-- `authenticate(raw_msg: str, source_channel: str) -> AuthNResult`
+`src/runtime.metta` exposes:
 
-### 7. `authz` (`AuthZProviderV1`)
+- `(dispatch_default ...)` -> `py-call (runtime.dispatch_default ...)`
+- `(dispatch_component ...)` -> `py-call (runtime.dispatch_component ...)`
+- default selector wrappers `getDefaultCapability` and `setDefaultCapability`
 
-Defined in `src/capability_types/authz_v1.py`.
+### Capability wrappers used by the loop
 
-Data contracts:
+- `src/llm.metta`: `(callLLM ...)` -> `dispatch_default llm.generate ...`
+- `src/memory.metta`: `getHistory/addToHistory/remember/query/episodes` -> `dispatch_default memory.*`
+- `src/search.metta`: `(search ...)` -> `dispatch_default search.search ...`
+- `src/channels.metta`: init/receive/send wrappers call runtime channel dispatch functions
 
-- `AuthZDecision(capability: str, allowed: bool, role: str, reason: str)`
+### Python dispatch execution
 
-Provider contract:
+`runtime.dispatch_default(...)` and `runtime.dispatch_component(...)` (from `src/runtime/dispatch/core.py`) do:
 
-- `decide(capability: str, actor: str = "", channel: str = "", target: str = "") -> AuthZDecision`
-- `describe_policy(actor: str = "", channel: str = "") -> str`
-- `mutate(actor: str, channel: str, action: str, role: str = "", capability: str = "", user: str = "") -> Tuple[bool, str]`
+1. normalize MeTTa tokens (including `Symbol(...)`/`Atom(...)` wrappers)
+2. determine target component id (explicit id or interface default)
+3. call `load_components()`
+4. if registry has no candidates for interface major 1, retry with `force_reload=True`
+5. resolve best registration from global registry
+6. instantiate component (`entry.create()`)
+7. call requested method
 
-## Component Registration Contract
+Special case:
 
-`register_component(...)` and `ComponentRegistry.register(...)` enforce:
+- `llm.generate` accepts plain MeTTa arguments and is adapted to `LLMRequest` automatically before invocation
 
-1. Supported interface ID.
-2. Non-empty `component_id`.
-3. Valid semver `api_version`.
-4. Interface-major compatibility (descriptor major must equal supported interface major).
-5. No duplicate `(interface, component_id, api_version)` registration.
-6. For class/object registrations:
-   - class/object must declare `component_id` and `api_version`
-   - declared values must match descriptor
-   - required methods for interface major must be present
+## 7) Orchestrator Participation
 
-Function factory note:
+`src/runtime/orchestrator.py` initializes and caches runtime components for higher-level flows:
 
-- Callable factory functions remain supported for backward compatibility; strict method-shape validation is applied to class/object registrations.
+- bootstrap AuthN component during startup
+- policy interception and enforcement via AuthZ
+- skill routing across registered skill providers
+- commchannel receive/send helpers
+- typed LLM/memory/search helper calls
 
-## Component Resolution Contract
+The runtime in this codebase always reports registry mode (`runtime_mode() -> "registry"`).
 
-`ComponentRegistry.resolve(interface_name, component_id="", api_major=None)`:
+## 8) Runtime API Version vs Capability Config Version
 
-- Defaults `api_major` to supported major for the interface.
-- Filters by interface + major (+ component_id when provided).
-- Selects best candidate by:
-  1. `metadata.priority` (higher first)
-  2. semver (newer first)
-  3. component id (lexicographic tiebreaker)
+Two version tracks coexist:
 
-## Runtime Execution Contract (Registry Mode)
+- runtime API contract version: `descriptor.api_version` (e.g. `1.0.0`) used for interface compatibility and dispatch
+- per-implementation configuration schema version (often in descriptor metadata `capability_config.latestConfigSchemaVersion`) used by the MeTTa capability-config system
 
-Controlled by `METTACLAW_RUNTIME_MODE`:
+These are intentionally separate:
 
-- `legacy`: existing runtime paths
-- `registry`: orchestrator + self-registering components
+- API version governs callable method contract
+- config schema version governs provider configuration shape and migrations
 
-`execute_skill_command(...)` behavior in registry mode:
+## 9) Adding a New Implementation (Checklist)
 
-1. Parse command into `(skill_name, args)`.
-2. Resolve skill descriptor.
-3. Validate required argument count from descriptor.
-4. Enforce AuthZ on descriptor `required_capability` (when present).
-5. Invoke skill provider.
-6. If provider returns `metadata.fallback=true`, return fallback control (`None`) to legacy eval.
-
-## Runtime Default Selection API
-
-Defined in `src/runtime/defaults.py` and exported from `src/runtime/__init__.py`.
-
-- `runtime.getDefault(interface_name)` / `runtime.get_default(interface_name)`
-  - Returns explicit override from `METTACLAW_<INTERFACE>_COMPONENT` when present.
-  - Otherwise resolves the registry default for the interface by priority/version.
-- `runtime.setDefault(interface_name, component_id)` / `runtime.set_default(interface_name, component_id)`
-  - Validates component existence by interface (unless `validate=False`).
-  - Persists override to `METTACLAW_<INTERFACE>_COMPONENT`.
-  - Passing an empty component id clears override and falls back to resolved default.
+1. Pick an interface and confirm required methods in `src/runtime/interfaces.py`.
+2. Add module under matching package directory `src/<interface>/`.
+3. Implement class with `component_id`, `api_version` (major must match supported major), and required methods.
+4. Decorate class with `@register_component(...)`.
+5. Set metadata such as `priority` and optional `capability_config` if you want it exposed to config tooling.
+6. Verify load and resolution:
+   - `load_components(force_reload=True)`
+   - `get_global_registry().resolve("<interface>", component_id="<id>", api_major=1)`
+7. Verify MeTTa dispatch path by calling corresponding wrapper (`dispatch_default` or capability wrapper function).
 
 ## Source of Truth
 
-The source files listed in the Scope section are authoritative; this document is a maintained human-readable contract summary.
+Code is authoritative. This document is a maintained map of the current implementation behavior.
