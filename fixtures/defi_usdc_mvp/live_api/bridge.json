@@ -1,0 +1,10 @@
+{
+  "asof_unix_s": 1712790000,
+  "routes": [
+    {
+      "route_id": "uniswap-v3:USDC/DAI:0.01%",
+      "bridge_risk_score": 0.20,
+      "confidence": 0.88
+    }
+  ]
+}

@@ -87,3 +87,120 @@ When done interacting with your OmegaClaw, please use these commands as needed:
 | View logs | `docker logs -f omegaclaw` |
 
 Your OmegaClaw will retain its memory for subsequent restarts.
+
+---
+
+## Experimental: USDC Yield Migration MVP Dry-Run
+
+A standalone scaffold for the DeFi USDC migration MVP is available under `src/defi_usdc_mvp/`.
+
+Run an emit-path dry run:
+
+```bash
+python3 scripts/defi_usdc_mvp_dryrun.py \
+  --fixture fixtures/defi_usdc_mvp/scenario_emit_migrate.json \
+  --config fixtures/defi_usdc_mvp/policy_config.json \
+  --pretty
+```
+
+Run a deny-path dry run:
+
+```bash
+python3 scripts/defi_usdc_mvp_dryrun.py \
+  --fixture fixtures/defi_usdc_mvp/scenario_deny_policy.json \
+  --config fixtures/defi_usdc_mvp/policy_config.json \
+  --pretty
+```
+
+Run a bridge-risk deny dry run:
+
+```bash
+python3 scripts/defi_usdc_mvp_dryrun.py \
+  --fixture fixtures/defi_usdc_mvp/scenario_bridge_risk_deny.json \
+  --config fixtures/defi_usdc_mvp/policy_config.json \
+  --pretty
+```
+
+Run current unit tests:
+
+```bash
+python3 -m unittest tests.defi_usdc_mvp.test_pipeline tests.defi_usdc_mvp.test_replay tests.defi_usdc_mvp.test_schema_validation tests.defi_usdc_mvp.test_go_nogo tests.defi_usdc_mvp.test_reporting tests.defi_usdc_mvp.test_live_adapters tests.defi_usdc_mvp.test_live_pipeline tests.defi_usdc_mvp.test_live_config_loading -v
+```
+
+Run live-source dry run (using `file://` recorded API payloads in this repo):
+
+```bash
+python3 scripts/defi_usdc_mvp_live_snapshot.py \
+  --context fixtures/defi_usdc_mvp/live_context.json \
+  --live-config fixtures/defi_usdc_mvp/live_sources_config.example.json \
+  --config fixtures/defi_usdc_mvp/policy_config.json \
+  --now 1712790050 \
+  --pretty
+```
+
+Live source config supports environment references for secrets:
+
+- `env:VAR_NAME` to replace an entire string field from environment
+- `${VAR_NAME}` interpolation inside URL/header strings
+
+Run a live canary dry run with real APY provider (DefiLlama) plus recorded safety/quote/gas feeds:
+
+```bash
+python3 scripts/defi_usdc_mvp_live_snapshot.py \
+  --context fixtures/defi_usdc_mvp/live_context_canary.json \
+  --live-config fixtures/defi_usdc_mvp/live_sources_config.canary_real_apy.json \
+  --config fixtures/defi_usdc_mvp/policy_config_canary.json \
+  --pretty
+```
+
+Run a live canary dry run with real APY + dynamic risk fusion (DefiLlama + L2BEAT + Circle status):
+
+```bash
+python3 scripts/defi_usdc_mvp_live_snapshot.py \
+  --context fixtures/defi_usdc_mvp/live_context_canary.json \
+  --live-config fixtures/defi_usdc_mvp/live_sources_config.canary_real_apy_risk.json \
+  --config fixtures/defi_usdc_mvp/policy_config_canary.json \
+  --pretty
+```
+
+Run fixture replay summary:
+
+```bash
+python3 scripts/defi_usdc_mvp_replay.py \
+  --fixtures-dir fixtures/defi_usdc_mvp \
+  --config fixtures/defi_usdc_mvp/policy_config.json \
+  --pretty
+```
+
+Run canary policy replay (low notional + always manual approval):
+
+```bash
+python3 scripts/defi_usdc_mvp_replay.py \
+  --fixtures-dir fixtures/defi_usdc_mvp \
+  --config fixtures/defi_usdc_mvp/policy_config_canary.json \
+  --pretty
+```
+
+Operator runbook:
+
+- `docs/usdc_yield_migration_operator_runbook.md`
+- Live API sourcing plan: `docs/live_api_fact_sourcing_implementation_plan.md`
+
+Go/No-Go readiness evaluation:
+
+```bash
+python3 scripts/defi_usdc_mvp_go_nogo.py \
+  --fixtures-dir fixtures/defi_usdc_mvp \
+  --config fixtures/defi_usdc_mvp/policy_config.json \
+  --pretty
+```
+
+Generate markdown report:
+
+```bash
+python3 scripts/defi_usdc_mvp_report.py \
+  --fixtures-dir fixtures/defi_usdc_mvp \
+  --config fixtures/defi_usdc_mvp/policy_config.json \
+  --out docs/usdc_yield_migration_mvp_report.md \
+  --pretty
+```

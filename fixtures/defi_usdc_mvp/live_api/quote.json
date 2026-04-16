@@ -1,0 +1,11 @@
+{
+  "asof_unix_s": 1712790000,
+  "quotes": [
+    {
+      "route_id": "uniswap-v3:USDC/DAI:0.01%",
+      "slippage_bps": 5.0,
+      "pool_liquidity_usd": 18000000,
+      "router_output_trusted": 0.86
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "source_protocol": "compound-v3",
+  "target_protocol": "aave-v3",
+  "chain": "base",
+  "amount_usd": 7000,
+  "route_id": "uniswap-v3:USDC/DAI:0.01%",
+  "session_id": "session-live-001",
+  "position_id": "position-42",
+  "requires_bridge": false
+}

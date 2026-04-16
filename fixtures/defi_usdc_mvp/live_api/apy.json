@@ -1,0 +1,7 @@
+{
+  "asof_unix_s": 1712790000,
+  "pools": [
+    {"protocol": "compound-v3", "asset": "USDC", "chain": "base", "apy": 0.052, "confidence": 0.90},
+    {"protocol": "aave-v3", "asset": "USDC", "chain": "base", "apy": 0.20, "confidence": 0.92}
+  ]
+}

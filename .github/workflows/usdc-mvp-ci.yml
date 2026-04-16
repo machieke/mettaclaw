@@ -1,0 +1,63 @@
+name: USDC MVP CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+jobs:
+  usdc-mvp-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run unit tests
+        run: |
+          python -m unittest \
+            tests.defi_usdc_mvp.test_pipeline \
+            tests.defi_usdc_mvp.test_replay \
+            tests.defi_usdc_mvp.test_schema_validation \
+            tests.defi_usdc_mvp.test_go_nogo \
+            tests.defi_usdc_mvp.test_reporting \
+            tests.defi_usdc_mvp.test_live_adapters \
+            tests.defi_usdc_mvp.test_live_pipeline \
+            tests.defi_usdc_mvp.test_live_config_loading \
+            -v
+
+      - name: Run replay smoke test
+        run: |
+          python scripts/defi_usdc_mvp_replay.py \
+            --fixtures-dir fixtures/defi_usdc_mvp \
+            --config fixtures/defi_usdc_mvp/policy_config.json \
+            --pretty
+
+      - name: Run go/no-go smoke test
+        run: |
+          python scripts/defi_usdc_mvp_go_nogo.py \
+            --fixtures-dir fixtures/defi_usdc_mvp \
+            --config fixtures/defi_usdc_mvp/policy_config.json \
+            --pretty
+
+      - name: Generate report smoke test
+        run: |
+          python scripts/defi_usdc_mvp_report.py \
+            --fixtures-dir fixtures/defi_usdc_mvp \
+            --config fixtures/defi_usdc_mvp/policy_config.json \
+            --out docs/usdc_yield_migration_mvp_report.md \
+            --pretty
+
+      - name: Run live snapshot smoke test (recorded API payloads)
+        run: |
+          python scripts/defi_usdc_mvp_live_snapshot.py \
+            --context fixtures/defi_usdc_mvp/live_context.json \
+            --live-config fixtures/defi_usdc_mvp/live_sources_config.example.json \
+            --config fixtures/defi_usdc_mvp/policy_config.json \
+            --now 1712790050 \
+            --pretty

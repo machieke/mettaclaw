@@ -1,0 +1,26 @@
+{
+  "policy": {
+    "allowed_protocols": ["aave-v3", "compound-v3", "morpho"],
+    "allowed_chains": ["base", "ethereum"],
+    "max_notional_usd": 15000,
+    "max_slippage_bps": 30,
+    "max_gas_to_notional_bps": 40,
+    "max_bridge_risk": 0.35,
+    "min_router_trust": 0.65,
+    "max_protocol_data_stale": 0.40,
+    "manual_approval_threshold": 0.80,
+    "action_policies": {
+      "migrate-usdc-yield": {}
+    }
+  },
+  "belief_thresholds": {
+    "theta_rebalance": 0.72,
+    "theta_yield": 0.70,
+    "theta_edge_bps": 20,
+    "contradiction_band_max_gap": 0.10,
+    "contradiction_min_total_evidence": 0.50
+  },
+  "intent": {
+    "valid_for_seconds": 600
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "source_policy": {
+    "fallback_data_stale_score": 1.0,
+    "fallback_router_trust_score": 0.0,
+    "fallback_approval_score": 1.0,
+    "emit_router_fallback": true,
+    "emit_approval_fallback": true
+  },
+  "sources": {
+    "apy_primary": {
+      "adapter": "apy",
+      "provider": "defillama_yields",
+      "apy_is_percent": true,
+      "enabled": true,
+      "critical": true,
+      "url": "https://yields.llama.fi/pools",
+      "timeout_seconds": 20,
+      "retry_count": 1,
+      "source_reliability": 0.90,
+      "max_age_seconds": 900,
+      "ttl_s": 900,
+      "frequency": 0.98,
+      "weight": 0.40
+    },
+    "gas_primary": {
+      "adapter": "gas",
+      "enabled": true,
+      "critical": true,
+      "url": "file://fixtures/defi_usdc_mvp/live_api/gas.json",
+      "timeout_seconds": 2,
+      "retry_count": 1,
+      "source_reliability": 0.90,
+      "max_age_seconds": 180,
+      "ttl_s": 180,
+      "frequency": 0.95,
+      "weight": 0.15
+    },
+    "quote_primary": {
+      "adapter": "quote",
+      "enabled": true,
+      "critical": true,
+      "url": "file://fixtures/defi_usdc_mvp/live_api/quote.json",
+      "timeout_seconds": 2,
+      "retry_count": 1,
+      "source_reliability": 0.90,
+      "max_age_seconds": 120,
+      "ttl_s": 120,
+      "frequency": 0.95,
+      "weight": 0.18
+    },
+    "risk_primary": {
+      "adapter": "risk",
+      "enabled": true,
+      "critical": true,
+      "url": "file://fixtures/defi_usdc_mvp/live_api/risk.json",
+      "timeout_seconds": 2,
+      "retry_count": 1,
+      "source_reliability": 0.88,
+      "max_age_seconds": 300,
+      "ttl_s": 300,
+      "frequency": 0.94,
+      "weight": 0.24
+    },
+    "bridge_primary": {
+      "adapter": "bridge",
+      "enabled": true,
+      "critical": false,
+      "url": "file://fixtures/defi_usdc_mvp/live_api/bridge.json",
+      "timeout_seconds": 2,
+      "retry_count": 1,
+      "source_reliability": 0.86,
+      "max_age_seconds": 240,
+      "ttl_s": 240,
+      "frequency": 0.94,
+      "weight": 0.20
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "asof_unix_s": 1712790000,
+  "protocol_scores": {
+    "aave-v3": 0.91
+  },
+  "positions": {
+    "position-42": {
+      "exit_feasible_score": 0.83
+    }
+  },
+  "protocol_data_stale": 0.12,
+  "router_output_trusted": 0.86,
+  "mev_risk_high": 0.20,
+  "execution_should_require_approval": 0.30
+}

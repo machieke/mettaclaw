@@ -1,0 +1,19 @@
+{
+  "policy": {
+    "max_notional_usd": 1000,
+    "manual_approval_threshold": 0.0,
+    "action_policies": {
+      "migrate-usdc-yield": {
+        "max_notional_usd": 1000,
+        "max_slippage_bps": 20
+      }
+    }
+  },
+  "belief_thresholds": {
+    "theta_rebalance": 0.72,
+    "theta_yield": 0.70,
+    "theta_edge_bps": 20,
+    "contradiction_band_max_gap": 0.10,
+    "contradiction_min_total_evidence": 0.50
+  }
+}

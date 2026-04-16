@@ -1,0 +1,124 @@
+{
+  "now": 1712790000,
+  "context": {
+    "source_protocol": "compound-v3",
+    "target_protocol": "aave-v3",
+    "chain": "base",
+    "amount_usd": 7000,
+    "route_id": "uniswap-v3:USDC/DAI:0.01%",
+    "session_id": "session-001",
+    "position_id": "position-42"
+  },
+  "facts": [
+    {
+      "fact_id": "f1",
+      "statement": {"predicate": "apy", "args": ["compound-v3", "USDC", "base", 0.052]},
+      "frequency": 0.98,
+      "confidence": 0.90,
+      "weight": 0.40,
+      "source": "rate-source",
+      "asof_unix_s": 1712789980,
+      "ttl_s": 900
+    },
+    {
+      "fact_id": "f2",
+      "statement": {"predicate": "apy", "args": ["aave-v3", "USDC", "base", 0.20]},
+      "frequency": 0.98,
+      "confidence": 0.92,
+      "weight": 0.40,
+      "source": "rate-source",
+      "asof_unix_s": 1712789980,
+      "ttl_s": 900
+    },
+    {
+      "fact_id": "f3",
+      "statement": {"predicate": "gas_cost_usd_estimate", "args": ["base", 2.1]},
+      "frequency": 0.95,
+      "confidence": 0.90,
+      "weight": 0.15,
+      "source": "gas-source",
+      "asof_unix_s": 1712789990,
+      "ttl_s": 120
+    },
+    {
+      "fact_id": "f4",
+      "statement": {"predicate": "slippage_bps_estimate", "args": ["uniswap-v3:USDC/DAI:0.01%", 5.0]},
+      "frequency": 0.95,
+      "confidence": 0.89,
+      "weight": 0.15,
+      "source": "quote-source",
+      "asof_unix_s": 1712789990,
+      "ttl_s": 120
+    },
+    {
+      "fact_id": "f5",
+      "statement": {"predicate": "pool_liquidity_usd", "args": ["uniswap-v3:USDC/DAI:0.01%", 18000000]},
+      "frequency": 0.98,
+      "confidence": 0.90,
+      "weight": 0.20,
+      "source": "liquidity-source",
+      "asof_unix_s": 1712789990,
+      "ttl_s": 120
+    },
+    {
+      "fact_id": "f6",
+      "statement": {"predicate": "protocol_safety_score", "args": ["aave-v3", 0.91]},
+      "frequency": 0.97,
+      "confidence": 0.88,
+      "weight": 0.30,
+      "source": "risk-source",
+      "asof_unix_s": 1712789800,
+      "ttl_s": 1800
+    },
+    {
+      "fact_id": "f7",
+      "statement": {"predicate": "exit_feasible_score", "args": ["position-42", 0.83]},
+      "frequency": 0.95,
+      "confidence": 0.87,
+      "weight": 0.25,
+      "source": "risk-source",
+      "asof_unix_s": 1712789800,
+      "ttl_s": 900
+    },
+    {
+      "fact_id": "f8",
+      "statement": {"predicate": "router_output_trusted", "args": ["session-001", 0.86]},
+      "frequency": 0.94,
+      "confidence": 0.88,
+      "weight": 0.20,
+      "source": "execution-source",
+      "asof_unix_s": 1712789990,
+      "ttl_s": 180
+    },
+    {
+      "fact_id": "f9",
+      "statement": {"predicate": "protocol_data_stale", "args": ["primary-source", 0.12]},
+      "frequency": 0.93,
+      "confidence": 0.86,
+      "weight": 0.20,
+      "source": "staleness-source",
+      "asof_unix_s": 1712789990,
+      "ttl_s": 180
+    },
+    {
+      "fact_id": "f10",
+      "statement": {"predicate": "mev_risk_high", "args": ["uniswap-v3:USDC/DAI:0.01%", 0.20]},
+      "frequency": 0.93,
+      "confidence": 0.85,
+      "weight": 0.15,
+      "source": "mev-source",
+      "asof_unix_s": 1712789990,
+      "ttl_s": 180
+    },
+    {
+      "fact_id": "f11",
+      "statement": {"predicate": "execution_should_require_approval", "args": ["migrate-usdc-yield", 0.30]},
+      "frequency": 0.92,
+      "confidence": 0.85,
+      "weight": 0.20,
+      "source": "approval-source",
+      "asof_unix_s": 1712789990,
+      "ttl_s": 300
+    }
+  ]
+}
