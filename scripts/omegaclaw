@@ -28,6 +28,96 @@ resolve_petta_run_sh() {
     return 1
 }
 
+resolve_janus_python_major_minor() {
+    local version
+    version="$(swipl -q -g "use_module(library(janus)), py_call(sys:version, V), writeln(V), halt." 2>/dev/null \
+        | head -n 1 \
+        | awk '{print $1}')"
+    if [ -z "${version}" ]; then
+        return 1
+    fi
+    printf "%s\n" "${version}" | awk -F. '{print $1 "." $2}'
+}
+
+resolve_janus_python_bin() {
+    local janus_mm
+    local candidate
+
+    if ! janus_mm="$(resolve_janus_python_major_minor)"; then
+        return 1
+    fi
+
+    candidate="python${janus_mm}"
+    if command -v "${candidate}" >/dev/null 2>&1; then
+        command -v "${candidate}"
+        return 0
+    fi
+
+    if command -v python3 >/dev/null 2>&1; then
+        if python3 - <<PY
+import sys
+sys.exit(0 if f"{sys.version_info.major}.{sys.version_info.minor}" == "${janus_mm}" else 1)
+PY
+        then
+            command -v python3
+            return 0
+        fi
+    fi
+
+    return 1
+}
+
+venv_arc_python_major_minor() {
+    if [ ! -x "${VENV_ARC}/bin/python" ]; then
+        return 1
+    fi
+    "${VENV_ARC}/bin/python" - <<'PY'
+import sys
+print(f"{sys.version_info.major}.{sys.version_info.minor}")
+PY
+}
+
+ensure_runtime_python_deps() {
+    local py="$1"
+    local missing=""
+
+    missing="$("${py}" - <<'PY'
+import importlib.util
+
+checks = [
+    ("openai", "openai"),
+    ("chromadb", "chromadb"),
+    ("uagents", "uagents"),
+    ("sentence_transformers", "sentence-transformers"),
+]
+
+missing = [pkg for mod, pkg in checks if importlib.util.find_spec(mod) is None]
+print(" ".join(missing))
+PY
+)"
+
+    if [ -z "${missing}" ]; then
+        return 0
+    fi
+
+    echo "Installing missing OmegaClaw runtime deps for ${py}: ${missing}"
+    if ! "${py}" -m pip --version >/dev/null 2>&1; then
+        "${py}" -m ensurepip --user >/dev/null 2>&1 || true
+    fi
+    "${py}" -m pip install --user ${missing}
+}
+
+ensure_local_python_deps() {
+    local janus_py
+
+    if ! janus_py="$(resolve_janus_python_bin)"; then
+        echo "Could not determine the Python runtime used by SWI Janus." >&2
+        return 1
+    fi
+
+    ensure_runtime_python_deps "${janus_py}"
+}
+
 bootstrap() {
 
 # Create temporary files
@@ -241,6 +331,7 @@ bootstrap_python="$(resolve_bootstrap_python)"
 
 . "$tmp_config_file"
 
+if [ "${BOOTSTRAP_TARGET:-docker}" = "local" ]; then
 cat <<EOF
 
 ============================================
@@ -260,6 +351,27 @@ Auth secret (required once on first message in supported channels):
   $OMEGACLAW_AUTH_SECRET
 
 EOF
+else
+cat <<EOF
+
+============================================
+ HOW TO START AND STOP OMEGACLAW
+============================================
+
+Stop OmegaClaw:
+  docker stop omegaclaw
+
+Restart OmegaClaw:
+  --> Simply rerun this script
+
+Examine logs in case of problems:
+  docker logs -f omegaclaw
+
+Auth secret (required once on first message in supported channels):
+  $OMEGACLAW_AUTH_SECRET
+
+EOF
+fi
 
 if [ "${commchannel}" = "irc" ]; then
 cat <<EOF
@@ -305,18 +417,23 @@ No chat ID is required. OmegaClaw binds to your chat automatically after success
 EOF
 fi
 
-start
+if [ "${BOOTSTRAP_TARGET:-docker}" = "local" ]; then
+    start
+else
+    start_docker
+fi
 
 }
 
 help() {
     echo -e "Usage: ${0} [<image tag> | command] [options]"
     echo
-    echo -e "If used with <image tag> instead of command then bootstrap local mode"
-    echo -e "in interactive mode (uses .venv-arc when present)."
+    echo -e "If used with <image tag> instead of command then bootstrap Docker mode"
+    echo -e "in interactive mode."
     echo
     echo -e "Commands:"
     echo -e "\tstart start OmegaClaw locally under .venv-arc"
+    echo -e "\tbootstrap-local interactive bootstrap for local mode"
     echo -e "\tstart-docker start new docker container"
     echo -e "\tstop stop docker container"
     echo -e "\tclean remove container and clean up memory"
@@ -428,11 +545,13 @@ start_docker() {
 start() {
     local run_sh
     local run_metta
+    local janus_mm=""
+    local venv_mm=""
 
     if [ ! -x "${VENV_ARC}/bin/python" ]; then
         echo "Missing ${VENV_ARC}/bin/python. Create .venv-arc first." >&2
         echo "Example:" >&2
-        echo "  python3.12 -m venv .venv-arc" >&2
+        echo "  python3 -m venv .venv-arc" >&2
         echo "  source .venv-arc/bin/activate" >&2
         echo "  pip install arc-agi arcengine" >&2
         return 1
@@ -440,6 +559,11 @@ start() {
 
     if ! run_sh="$(resolve_petta_run_sh)"; then
         echo "Could not find PeTTa run.sh. Set PETTA_RUN_SH=/abs/path/to/run.sh" >&2
+        return 1
+    fi
+
+    if ! ensure_local_python_deps; then
+        echo "Failed to install required Python dependencies for the SWI Janus runtime" >&2
         return 1
     fi
 
@@ -452,10 +576,19 @@ start() {
     export OMEGACLAW_AUTH_SECRET="${OMEGACLAW_AUTH_SECRET}"
     export LLM_SERVER_LOCAL_URL="${llm_server_local_url}"
     export "${api_token_var}=${api_token}"
-    export VIRTUAL_ENV="${VENV_ARC}"
-    export PATH="${VENV_ARC}/bin:${PATH}"
 
-    echo "Starting OmegaClaw locally with ${VENV_ARC}/bin/python"
+    janus_mm="$(resolve_janus_python_major_minor || true)"
+    venv_mm="$(venv_arc_python_major_minor || true)"
+    if [ -n "${janus_mm}" ] && [ -n "${venv_mm}" ] && [ "${janus_mm}" = "${venv_mm}" ]; then
+        export VIRTUAL_ENV="${VENV_ARC}"
+        export PATH="${VENV_ARC}/bin:${PATH}"
+        echo "Starting OmegaClaw locally with Janus Python ${janus_mm} and ${VENV_ARC}"
+    else
+        echo "Warning: Janus Python (${janus_mm:-unknown}) does not match .venv-arc (${venv_mm:-unknown})." >&2
+        echo "Running without VIRTUAL_ENV override. Recreate .venv-arc with python${janus_mm:-3.x} to align." >&2
+        echo "Starting OmegaClaw locally with Janus Python ${janus_mm:-unknown}"
+    fi
+
     echo "Using runner: ${run_sh}"
 
     if [ "${commchannel}" = "irc" ]; then
@@ -487,11 +620,14 @@ set -euo pipefail
 options "$@"
 case "${command}" in
     start) start ;;
+    bootstrap-local) BOOTSTRAP_TARGET=local
+                     bootstrap ;;
     start-docker) start_docker ;;
     stop) stop ;;
     clean) clean ;;
     -h) help ;;
-    *) image="${command}"
+    *) BOOTSTRAP_TARGET=docker
+       image="${command}"
        bootstrap
        ;;
 esac
