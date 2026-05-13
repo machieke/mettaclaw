@@ -27,6 +27,22 @@ Remote agent bridge.
 
 Both use a fixed Agentverse address and return the remote agent's reply as a string. Add your own function following the same pattern — see [tutorial-06-remote-agentverse-skills.md](./tutorial-06-remote-agentverse-skills.md).
 
+## `src/arc_tools.py`
+
+ARC-AGI-3 bridge with in-process session state and terminal-render capture.
+
+| Function | Purpose |
+|---|---|
+| `arc_init(game_id, mode)` | Create/reset ARC session and return initial rendered state. |
+| `arc_actions()` | List available actions from the current ARC action space. |
+| `arc_step(action)` | Execute a simple action and return summary + captured terminal output. |
+| `arc_step_at(action, x, y)` | Execute coordinate-bearing action with explicit payload. |
+| `arc_reset()` | Reset environment and return captured render. |
+| `arc_render()` | Re-render latest observation without stepping. |
+| `arc_last_render_raw()` | Return last raw terminal render including ANSI escapes. |
+| `arc_scorecard()` | Return scorecard summary JSON for current ARC session. |
+| `arc_close()` | Close scorecard/session and clear bridge state. |
+
 ## `src/helper.py`
 
 String and time utilities used by the loop.

@@ -53,12 +53,13 @@ User-facing MeTTa skills the agent invokes. Each page follows the template **Sig
 - [reference-skills-communication.md](./reference-skills-communication.md) — `send`, `receive`, `search`
 - [reference-skills-reasoning.md](./reference-skills-reasoning.md) — `metta` (NAL/PLN invocation surface)
 - [reference-skills-remote-agents.md](./reference-skills-remote-agents.md) — `tavily-search`, `technical-analysis`
+- [reference-skills-arc-agi.md](./reference-skills-arc-agi.md) — `arc-init`, `arc-step`, `arc-step-at`, render capture, scorecards
 
 ### Configuration & Adapters
 
 - [reference-configuration.md](./reference-configuration.md) — `configure` form and all runtime parameters
 - [reference-channels.md](./reference-channels.md) — IRC, Telegram, Mattermost, and websearch adapters plus the channel contract
-- [reference-python-bridges.md](./reference-python-bridges.md) — `lib_llm_ext.py`, `src/agentverse.py`, `src/helper.py`, `src/skills.pl`
+- [reference-python-bridges.md](./reference-python-bridges.md) — `lib_llm_ext.py`, `src/agentverse.py`, `src/arc_tools.py`, `src/helper.py`, `src/skills.pl`
 
 ### Internals
 

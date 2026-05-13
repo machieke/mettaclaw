@@ -1,5 +1,33 @@
 #!/usr/bin/env bash
 
+SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+VENV_ARC="${REPO_ROOT}/.venv-arc"
+
+resolve_bootstrap_python() {
+    if [ -x "${VENV_ARC}/bin/python" ]; then
+        printf "%s\n" "${VENV_ARC}/bin/python"
+        return 0
+    fi
+    command -v python3
+}
+
+resolve_petta_run_sh() {
+    if [ -n "${PETTA_RUN_SH:-}" ] && [ -x "${PETTA_RUN_SH}" ]; then
+        printf "%s\n" "${PETTA_RUN_SH}"
+        return 0
+    fi
+    if [ -x "${REPO_ROOT}/../PeTTa/run.sh" ]; then
+        printf "%s\n" "${REPO_ROOT}/../PeTTa/run.sh"
+        return 0
+    fi
+    if [ -x "${REPO_ROOT}/run.sh" ]; then
+        printf "%s\n" "${REPO_ROOT}/run.sh"
+        return 0
+    fi
+    return 1
+}
+
 bootstrap() {
 
 # Create temporary files
@@ -208,7 +236,8 @@ if __name__ == "__main__":
     config_run_omegaclaw(sys.argv[1])
 PY
 
-python3 "$tmp_py_file" "$tmp_config_file" </dev/tty
+bootstrap_python="$(resolve_bootstrap_python)"
+"${bootstrap_python}" "$tmp_py_file" "$tmp_config_file" </dev/tty
 
 . "$tmp_config_file"
 
@@ -218,14 +247,14 @@ cat <<EOF
  HOW TO START AND STOP OMEGACLAW
 ============================================
 
-Stop OmegaClaw:
-  docker stop omegaclaw
+Stop OmegaClaw (local mode):
+  Ctrl+C in this terminal
 
-Restart OmegaClaw:
+Restart OmegaClaw (local mode):
   --> Simply rerun this script
 
-Examine log file in case of problem:
-  docker logs -f omegaclaw
+Run Docker mode instead:
+  $(basename "$0") start-docker [options]
 
 Auth secret (required once on first message in supported channels):
   $OMEGACLAW_AUTH_SECRET
@@ -283,16 +312,18 @@ start
 help() {
     echo -e "Usage: ${0} [<image tag> | command] [options]"
     echo
-    echo -e "If used with <image tag> instead of command then boostrap Docker container"
-    echo -e "in interactive mode."
+    echo -e "If used with <image tag> instead of command then bootstrap local mode"
+    echo -e "in interactive mode (uses .venv-arc when present)."
     echo
     echo -e "Commands:"
-    echo -e "\tstart start new docker container"
+    echo -e "\tstart start OmegaClaw locally under .venv-arc"
+    echo -e "\tstart-docker start new docker container"
     echo -e "\tstop stop docker container"
     echo -e "\tclean remove container and clean up memory"
     echo
     echo -e "Options:"
     echo -e "\t-s <auth secret> set secret for the communication channel (default is 0000)"
+    echo -e "\t-t <channel type> communication channel type: irc|telegram (default: irc)"
     echo -e "\t-p <provider> set LLM API provider (default is ASICloud)."
     echo -e "\t              Pass API token via environment variable."
     echo -e "\t-u <LLM API url> set LLM API URL for the local models (Ollama-local)"
@@ -304,8 +335,12 @@ options() {
     OMEGACLAW_AUTH_SECRET=0000
     provider=ASICloud
     llm_server_local_url="http://localhost:11434"
+    api_token=""
     image=singularitynet/omegaclaw:latest
     commchannel=irc
+    IRC_channel="${IRC_channel:-##omegaclaw}"
+    TG_BOT_TOKEN="${TG_BOT_TOKEN:-}"
+    TG_POLL_TIMEOUT="${TG_POLL_TIMEOUT:-20}"
     command=${1}
     shift 1
 
@@ -313,6 +348,7 @@ options() {
     do
         case "${flag}" in
             s) OMEGACLAW_AUTH_SECRET=${OPTARG};;
+            t) commchannel=${OPTARG};;
             p) provider=${OPTARG};;
             u) llm_server_local_url=${OPTARG};;
             c) IRC_channel=${OPTARG};;
@@ -357,7 +393,7 @@ options() {
     fi
 }
 
-start() {
+start_docker() {
     docker rm -f omegaclaw 2>/dev/null || true
     docker pull "${image}" || true
 
@@ -389,6 +425,55 @@ start() {
     "${docker_cmd[@]}"
 }
 
+start() {
+    local run_sh
+    local run_metta
+
+    if [ ! -x "${VENV_ARC}/bin/python" ]; then
+        echo "Missing ${VENV_ARC}/bin/python. Create .venv-arc first." >&2
+        echo "Example:" >&2
+        echo "  python3.12 -m venv .venv-arc" >&2
+        echo "  source .venv-arc/bin/activate" >&2
+        echo "  pip install arc-agi arcengine" >&2
+        return 1
+    fi
+
+    if ! run_sh="$(resolve_petta_run_sh)"; then
+        echo "Could not find PeTTa run.sh. Set PETTA_RUN_SH=/abs/path/to/run.sh" >&2
+        return 1
+    fi
+
+    run_metta="${REPO_ROOT}/run.metta"
+    if [ ! -f "${run_metta}" ]; then
+        echo "Missing ${run_metta}" >&2
+        return 1
+    fi
+
+    export OMEGACLAW_AUTH_SECRET="${OMEGACLAW_AUTH_SECRET}"
+    export LLM_SERVER_LOCAL_URL="${llm_server_local_url}"
+    export "${api_token_var}=${api_token}"
+    export VIRTUAL_ENV="${VENV_ARC}"
+    export PATH="${VENV_ARC}/bin:${PATH}"
+
+    echo "Starting OmegaClaw locally with ${VENV_ARC}/bin/python"
+    echo "Using runner: ${run_sh}"
+
+    if [ "${commchannel}" = "irc" ]; then
+        "${run_sh}" "${run_metta}" \
+            "commchannel=${commchannel}" \
+            "provider=${provider}" \
+            "embeddingprovider=${embeddingprovider}" \
+            "IRC_channel=${IRC_channel}"
+    else
+        "${run_sh}" "${run_metta}" \
+            "commchannel=${commchannel}" \
+            "provider=${provider}" \
+            "embeddingprovider=${embeddingprovider}" \
+            "TG_BOT_TOKEN=${TG_BOT_TOKEN}" \
+            "TG_POLL_TIMEOUT=${TG_POLL_TIMEOUT}"
+    fi
+}
+
 stop() {
     docker stop omegaclaw
 }
@@ -402,6 +487,7 @@ set -euo pipefail
 options "$@"
 case "${command}" in
     start) start ;;
+    start-docker) start_docker ;;
     stop) stop ;;
     clean) clean ;;
     -h) help ;;
@@ -409,4 +495,3 @@ case "${command}" in
        bootstrap
        ;;
 esac
-

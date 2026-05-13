@@ -17,3 +17,7 @@ Autotests/logs/
 
 # IDE
 .idea/
+
+# local ARC runtime artifacts
+.venv-arc/
+environment_files/
