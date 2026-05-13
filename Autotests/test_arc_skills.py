@@ -29,11 +29,20 @@ def _extract_first_action(actions_line):
     return first or None
 
 
+def _extract_game_id(summary_text):
+    for line in summary_text.splitlines():
+        if line.startswith("ARC game="):
+            return line.split("=", 1)[1].strip()
+    return None
+
+
 def test_arc_skills_integration_local_bridge():
     arc_tools = _require_arc_bridge()
 
     init_out = arc_tools.arc_init("ls20", "normal")
-    assert "ARC game=ls20" in init_out, init_out
+    assert "ARC game=" in init_out, init_out
+    game_id = _extract_game_id(init_out)
+    assert game_id, init_out
     assert "state=" in init_out, init_out
     assert "terminal_render:" in init_out, init_out
 
@@ -43,7 +52,7 @@ def test_arc_skills_integration_local_bridge():
     assert first_action is not None, actions_out
 
     step_out = arc_tools.arc_step(first_action)
-    assert "ARC game=ls20" in step_out, step_out
+    assert f"ARC game={game_id}" in step_out, step_out
     assert "state=" in step_out, step_out
     assert "terminal_render:" in step_out, step_out
 

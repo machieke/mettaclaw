@@ -4,7 +4,18 @@ ARC-AGI-3 skills let OmegaClaw run ARC environments step-by-step and capture ter
 
 These skills are implemented in `src/arc_tools.py` and exposed in `src/skills.metta`.
 
+## Backends
+
+ARC skills now support two execution backends:
+
+- Native backend (`arc-agi` + `arcengine` installed in the current interpreter).
+- HTTP fallback backend (calls `https://three.arcprize.org` directly, no local `arc-agi` import required).
+
+The fallback backend is used automatically when `arc_agi` cannot be imported.
+
 ## Prerequisites
+
+### Native backend
 
 - Python `>= 3.12`
 - `arc-agi`
@@ -18,7 +29,12 @@ source .venv-arc/bin/activate
 pip install arc-agi arcengine
 ```
 
-If dependencies are missing, ARC skills return an explicit install error instead of crashing the loop.
+### HTTP fallback backend
+
+- Network access to `https://three.arcprize.org`
+- Optional `ARC_API_KEY` (if missing, the tool requests an anonymous key automatically)
+
+Fallback mode does not support `offline` operation.
 
 ## Skills
 
@@ -35,6 +51,8 @@ Example:
 ```text
 arc-init ls20
 ```
+
+In fallback mode, if `game_id` is not in the API game list, the tool auto-selects an available game.
 
 ### `arc-init-mode game_id mode`
 
@@ -112,3 +130,4 @@ Close scorecard/session and clear ARC session state.
 - ARC session state is in-memory and single-session (latest `arc-init` replaces prior session).
 - `arc-step` can fail for complex actions requiring coordinates; use `arc-step-at` in that case.
 - The tool captures terminal renderer output for LLM reasoning, but also keeps raw ANSI output via `arc-render-raw`.
+- In HTTP fallback mode, terminal rendering is synthesized from API frame data (grid text view), and scorecard output is partial until `arc-close`.
