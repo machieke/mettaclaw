@@ -62,9 +62,6 @@
 (= (tavily-search $query)
    (py-call (agentverse.tavily_search $query)))
 
-(= (technical-analysis $ticker)
-   (py-call (agentverse.technical_analysis $ticker)))
-
 (= (arc-init $gameid)
    (py-call (arc_tools.arc_init $gameid)))
 
