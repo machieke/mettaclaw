@@ -47,20 +47,64 @@ def balance_parentheses(s):
     s = s.replace("_quote_", '"').replace("_newline_", "\n")
     sexprs = []
     special_two_arg_cmds = {"write-file", "append-file"}
-    for line in s.splitlines():
-        line = line.strip()
-        if not line:
-            continue
+    known_cmds = {
+        "remember",
+        "query",
+        "episodes",
+        "pin",
+        "shell",
+        "read-file",
+        "write-file",
+        "append-file",
+        "send",
+        "search",
+        "tavily-search",
+        "technical-analysis",
+        "metta",
+    }
+
+    def _strip_outer_parens(line):
+        if line.startswith("(") and line.endswith(")"):
+            return line[1:-1].strip()
+        return line
+
+    lines = [line.strip() for line in s.splitlines() if line.strip()]
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
         if line.startswith("(-"):
             line = "(pin -" + line[2:]
         elif line.startswith("-"):
             line = "pin " + line
-        # remove one outer (...) if present
-        if line.startswith("(") and line.endswith(")"):
-            line = line[1:-1].strip()
+
+        line = _strip_outer_parens(line)
         parts = line.split(maxsplit=1)
+        if not parts:
+            idx += 1
+            continue
+
         cmd = parts[0]
         rest = parts[1].strip() if len(parts) > 1 else ""
+
+        if cmd == "send":
+            payload_lines = [rest] if rest else []
+            look_ahead = idx + 1
+            while look_ahead < len(lines):
+                nxt = _strip_outer_parens(lines[look_ahead].strip())
+                if not nxt:
+                    look_ahead += 1
+                    continue
+                nxt_parts = nxt.split(maxsplit=1)
+                nxt_cmd = nxt_parts[0] if nxt_parts else ""
+                if nxt_cmd in known_cmds:
+                    break
+                payload_lines.append(nxt)
+                look_ahead += 1
+            rest = "\n".join(payload_lines).strip()
+            idx = look_ahead
+        else:
+            idx += 1
+
         if cmd in special_two_arg_cmds:
             if not rest:
                 sexprs.append(f"({cmd})")
@@ -128,6 +172,9 @@ def test_balance_parenthesis():
 	assert balance_parentheses('write-file "test.txt" "hello world"') == '((write-file "test.txt" "hello world"))'
 	assert balance_parentheses('write-file test.txt "hello world"') == '((write-file "test.txt" "hello world"))'
 	assert balance_parentheses('send test.xt hello world') == '((send "test.xt hello world"))'
+	assert balance_parentheses('send Purple Zky:\nthis is the answer') == '((send "Purple Zky:\nthis is the answer"))'
+	assert balance_parentheses('send update:\n- step one\n- step two') == '((send "update:\n- step one\n- step two"))'
+	assert balance_parentheses('send test: one\nshell ls') == '((send "test: one") (shell "ls"))'
 
 if __name__ == "__main__":
     test_balance_parenthesis()

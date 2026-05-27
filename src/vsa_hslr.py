@@ -230,8 +230,12 @@ def project_hslr(embedding, landmarks, frequencies=DEFAULT_HSLR_FREQUENCIES):
 
     dominant_landmarks = [x["id"] for x in sorted(scored, key=lambda x: x["sim"], reverse=True)[:5]]
 
+    vector = l2_normalize(features)
+
     return {
-        "vector": l2_normalize(features),
+        "vector": vector,
+        # Backward-compatible alias used by ad-hoc analysis scripts.
+        "hslr_vector": vector,
         "dominant_landmarks": dominant_landmarks,
         "entropy": entropy_from_scores([x["sim"] for x in scored]),
         "landmark_scores": landmark_scores,
@@ -241,6 +245,8 @@ def project_hslr(embedding, landmarks, frequencies=DEFAULT_HSLR_FREQUENCIES):
 def overlap_ratio(a, b):
     if not a or not b:
         return 0.0
+    if not all(isinstance(x, str) for x in a) or not all(isinstance(x, str) for x in b):
+        raise TypeError("overlap_ratio expects lists of landmark id strings")
     bset = set(b)
     overlap = 0
     for x in a:
