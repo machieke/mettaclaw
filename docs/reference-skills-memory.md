@@ -43,7 +43,7 @@ The result of the ChromaDB write (internally). The agent treats a successful cal
 ```
 
 ### Purpose
-Return up to `maxRecallItems` memory entries whose embeddings are closest to the embedding of `string`.
+Return up to `maxRecallItems` memory entries using embedding candidate retrieval plus VSA/H-SLR hybrid reranking.
 
 ### Parameters
 - `string` — a short descriptive phrase. Over-long queries dilute similarity scores.
@@ -59,7 +59,8 @@ A list-shaped result containing the nearest memory items.
 
 ### Notes / Limits
 - `maxRecallItems` default is 20 (see `initMemory`).
-- Similarity is purely embedding-based; exact string match is not guaranteed.
+- Retrieval starts from embedding top-K candidates and reranks with structural (VSA) and landmark resonance (H-SLR) signals.
+- Exact string match is not guaranteed.
 
 ---
 

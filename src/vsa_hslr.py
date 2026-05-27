@@ -1,0 +1,442 @@
+import math
+import re
+from copy import deepcopy
+
+DEFAULT_VSA_DIM = 4096
+DEFAULT_HSLR_FREQUENCIES = (1, 2, 4, 8)
+
+DEFAULT_RERANK_WEIGHTS = {
+    "embedding": 0.45,
+    "vsa": 0.20,
+    "hslr": 0.20,
+    "landmark_overlap": 0.05,
+    "entropy_penalty": 0.05,
+    "diversity": 0.05,
+}
+
+LANDMARK_SPECS = [
+    {"id": "causality", "label": "Causality", "type": "relation", "weight": 1.0},
+    {"id": "evidence", "label": "Evidence", "type": "epistemic", "weight": 1.0},
+    {"id": "contradiction", "label": "Contradiction", "type": "epistemic", "weight": 1.0},
+    {"id": "agency", "label": "Agency", "type": "causal_role", "weight": 1.0},
+    {"id": "constraint", "label": "Constraint", "type": "causal_role", "weight": 1.0},
+    {"id": "resource", "label": "Resource", "type": "causal_role", "weight": 1.0},
+    {"id": "tool", "label": "Tool", "type": "causal_role", "weight": 1.0},
+    {"id": "goal", "label": "Goal", "type": "causal_role", "weight": 1.0},
+    {"id": "prediction", "label": "Prediction", "type": "epistemic", "weight": 1.0},
+    {"id": "uncertainty", "label": "Uncertainty", "type": "epistemic", "weight": 1.0},
+    {"id": "analogy", "label": "Analogy", "type": "relation", "weight": 1.0},
+    {"id": "temporal_order", "label": "Temporal Order", "type": "temporal", "weight": 1.0},
+    {"id": "feedback", "label": "Feedback", "type": "control", "weight": 1.0},
+    {"id": "control", "label": "Control", "type": "control", "weight": 1.0},
+    {"id": "memory", "label": "Memory", "type": "domain", "weight": 1.0},
+    {"id": "obligation", "label": "Obligation", "type": "domain", "weight": 1.0},
+    {"id": "attention", "label": "Attention", "type": "domain", "weight": 1.0},
+    {"id": "commitment", "label": "Commitment", "type": "domain", "weight": 1.0},
+    {"id": "diffusion", "label": "Diffusion", "type": "relation", "weight": 1.0},
+    {"id": "compression", "label": "Compression", "type": "relation", "weight": 1.0},
+    {"id": "abstraction", "label": "Abstraction", "type": "relation", "weight": 1.0},
+    {"id": "classification", "label": "Classification", "type": "relation", "weight": 1.0},
+    {"id": "identity", "label": "Identity", "type": "relation", "weight": 1.0},
+    {"id": "trust", "label": "Trust", "type": "epistemic", "weight": 1.0},
+    {"id": "risk", "label": "Risk", "type": "epistemic", "weight": 1.0},
+    {"id": "reward", "label": "Reward", "type": "economic", "weight": 1.0},
+    {"id": "cost", "label": "Cost", "type": "economic", "weight": 1.0},
+    {"id": "liquidity", "label": "Liquidity", "type": "economic", "weight": 1.0},
+    {"id": "flow", "label": "Flow", "type": "relation", "weight": 1.0},
+    {"id": "equilibrium", "label": "Equilibrium", "type": "relation", "weight": 1.0},
+    {"id": "failure", "label": "Failure", "type": "epistemic", "weight": 1.0},
+    {"id": "repair", "label": "Repair", "type": "control", "weight": 1.0},
+]
+
+_LANDMARK_CACHE = {}
+
+
+def _u32(value):
+    return value & 0xFFFFFFFF
+
+
+def _imul(a, b):
+    return _u32((a & 0xFFFFFFFF) * (b & 0xFFFFFFFF))
+
+
+def hash_string_to_uint32(text):
+    h = 2166136261
+    for ch in text:
+        h ^= ord(ch)
+        h = _imul(h, 16777619)
+    return _u32(h)
+
+
+def mulberry32(seed):
+    seed = _u32(seed)
+
+    def _rand():
+        nonlocal seed
+        seed = _u32(seed + 0x6D2B79F5)
+        t = seed
+        t = _imul(t ^ (t >> 15), t | 1)
+        t ^= _u32(t + _imul(t ^ (t >> 7), t | 61))
+        return _u32(t ^ (t >> 14)) / 4294967296.0
+
+    return _rand
+
+
+def seeded_random(seed_text):
+    return mulberry32(hash_string_to_uint32(seed_text))
+
+
+def cosine(a, b):
+    if len(a) != len(b):
+        raise ValueError("cosine dimension mismatch: %d != %d" % (len(a), len(b)))
+
+    dot = 0.0
+    na = 0.0
+    nb = 0.0
+
+    for i in range(len(a)):
+        ai = float(a[i])
+        bi = float(b[i])
+        dot += ai * bi
+        na += ai * ai
+        nb += bi * bi
+
+    if na <= 0.0 or nb <= 0.0:
+        return 0.0
+
+    return dot / (math.sqrt(na) * math.sqrt(nb))
+
+
+def l2_normalize(vec):
+    norm = 0.0
+    for x in vec:
+        fx = float(x)
+        norm += fx * fx
+
+    norm = math.sqrt(norm)
+    if norm <= 0.0:
+        return [float(x) for x in vec]
+
+    return [float(x) / norm for x in vec]
+
+
+def symbol_vector(symbol, dim=DEFAULT_VSA_DIM):
+    rng = seeded_random(symbol)
+    return [1.0 if rng() > 0.5 else -1.0 for _ in range(dim)]
+
+
+def bind(a, b):
+    if len(a) != len(b):
+        raise ValueError("bind dimension mismatch")
+    return [float(a[i]) * float(b[i]) for i in range(len(a))]
+
+
+def bundle(vectors, dim=DEFAULT_VSA_DIM):
+    if not vectors:
+        return symbol_vector("EMPTY_BUNDLE", dim)
+
+    out = [0.0] * len(vectors[0])
+    for vec in vectors:
+        if len(vec) != len(out):
+            raise ValueError("bundle dimension mismatch")
+        for i in range(len(vec)):
+            out[i] += float(vec[i])
+
+    return [1.0 if x >= 0.0 else -1.0 for x in out]
+
+
+def encode_atom(atom, dim=DEFAULT_VSA_DIM):
+    atom = atom or {}
+    parts = []
+
+    subject = atom.get("subject")
+    relation = atom.get("relation")
+    obj = atom.get("object")
+    qualifiers = atom.get("qualifiers") or []
+
+    if subject:
+        parts.append(bind(symbol_vector("ROLE:SUBJECT", dim), symbol_vector(str(subject), dim)))
+
+    if relation:
+        parts.append(bind(symbol_vector("ROLE:RELATION", dim), symbol_vector(str(relation), dim)))
+
+    if obj:
+        parts.append(bind(symbol_vector("ROLE:OBJECT", dim), symbol_vector(str(obj), dim)))
+
+    for q in qualifiers:
+        parts.append(bind(symbol_vector("ROLE:QUALIFIER", dim), symbol_vector(str(q), dim)))
+
+    return bundle(parts, dim)
+
+
+def encode_memory_vsa(atoms, dim=DEFAULT_VSA_DIM):
+    atoms = atoms or []
+    if not atoms:
+        return symbol_vector("EMPTY_ATOMS", dim)
+
+    return bundle([encode_atom(atom, dim) for atom in atoms], dim)
+
+
+def entropy_from_scores(scores):
+    positives = [max(0.0, float(x)) for x in scores]
+    total = sum(positives)
+    if total <= 0.0:
+        return 1.0
+
+    entropy = 0.0
+    for x in positives:
+        p = x / total
+        if p > 0.0:
+            entropy -= p * math.log2(p)
+
+    max_entropy = math.log2(len(positives) if positives else 1)
+    return entropy / max_entropy if max_entropy > 0.0 else 0.0
+
+
+def default_landmarks(dim):
+    key = int(dim)
+    cached = _LANDMARK_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    landmarks = []
+    for spec in LANDMARK_SPECS:
+        landmark = dict(spec)
+        landmark["embedding"] = symbol_vector("LANDMARK:%s" % spec["id"], key)
+        landmarks.append(landmark)
+
+    _LANDMARK_CACHE[key] = landmarks
+    return landmarks
+
+
+def project_hslr(embedding, landmarks, frequencies=DEFAULT_HSLR_FREQUENCIES):
+    features = []
+    landmark_scores = {}
+    scored = []
+
+    for landmark in landmarks:
+        sim = cosine(embedding, landmark["embedding"])
+        d = 1.0 - sim
+        weight = float(landmark.get("weight", 1.0))
+
+        landmark_scores[landmark["id"]] = sim
+
+        for freq in frequencies:
+            omega = math.pi * float(freq) * d
+            features.append(math.sin(omega) * weight)
+            features.append(math.cos(omega) * weight)
+
+        scored.append({"id": landmark["id"], "sim": sim})
+
+    dominant_landmarks = [x["id"] for x in sorted(scored, key=lambda x: x["sim"], reverse=True)[:5]]
+
+    return {
+        "vector": l2_normalize(features),
+        "dominant_landmarks": dominant_landmarks,
+        "entropy": entropy_from_scores([x["sim"] for x in scored]),
+        "landmark_scores": landmark_scores,
+    }
+
+
+def overlap_ratio(a, b):
+    if not a or not b:
+        return 0.0
+    bset = set(b)
+    overlap = 0
+    for x in a:
+        if x in bset:
+            overlap += 1
+    return overlap / float(min(len(a), len(b)))
+
+
+def base_score(query, candidate, weights):
+    embedding_score = cosine(query["embedding"], candidate["embedding"])
+    vsa_score = cosine(query["vsa_vector"], candidate["vsa_vector"])
+    hslr_score = cosine(query["hslr_vector"], candidate["hslr_vector"])
+    landmark_overlap = overlap_ratio(query["dominant_landmarks"], candidate["dominant_landmarks"])
+    entropy_penalty = float(candidate["entropy"])
+
+    score = (
+        float(weights["embedding"]) * embedding_score
+        + float(weights["vsa"]) * vsa_score
+        + float(weights["hslr"]) * hslr_score
+        + float(weights["landmark_overlap"]) * landmark_overlap
+        - float(weights["entropy_penalty"]) * entropy_penalty
+    )
+
+    return {
+        "embeddingScore": embedding_score,
+        "vsaScore": vsa_score,
+        "hslrScore": hslr_score,
+        "landmarkOverlap": landmark_overlap,
+        "entropyPenalty": entropy_penalty,
+        "baseScore": score,
+    }
+
+
+def novelty_against_selected(candidate, selected):
+    if not selected:
+        return 1.0
+
+    max_sim = max(cosine(candidate["hslr_vector"], item["hslr_vector"]) for item in selected)
+    return 1.0 - max_sim
+
+
+def rerank_hybrid(query, candidates, top_n=24, weights=None):
+    weights = weights or DEFAULT_RERANK_WEIGHTS
+
+    pool = []
+    for candidate in candidates:
+        pool.append({"candidate": candidate, "base": base_score(query, candidate, weights)})
+
+    selected = []
+    diagnostics = []
+
+    while len(selected) < int(top_n) and pool:
+        best_idx = 0
+        best_score = -float("inf")
+        best_diag = None
+
+        for idx, row in enumerate(pool):
+            candidate = row["candidate"]
+            base = row["base"]
+            diversity_boost = novelty_against_selected(candidate, selected)
+            final_score = base["baseScore"] + float(weights["diversity"]) * diversity_boost
+
+            if final_score > best_score:
+                best_idx = idx
+                best_score = final_score
+                best_diag = {
+                    "memoryId": candidate["id"],
+                    "embeddingScore": base["embeddingScore"],
+                    "vsaScore": base["vsaScore"],
+                    "hslrScore": base["hslrScore"],
+                    "landmarkOverlap": base["landmarkOverlap"],
+                    "entropyPenalty": base["entropyPenalty"],
+                    "baseScore": base["baseScore"],
+                    "finalScore": final_score,
+                    "dominantLandmarks": list(candidate["dominant_landmarks"]),
+                }
+
+        chosen = pool.pop(best_idx)
+        selected.append(chosen["candidate"])
+        if best_diag is not None:
+            diagnostics.append(best_diag)
+
+    return {"items": selected, "diagnostics": diagnostics}
+
+
+def build_memory_item(item_id, text, atoms, embedding, landmarks, metadata=None):
+    dim = len(embedding) if embedding else DEFAULT_VSA_DIM
+    vsa_vector = encode_memory_vsa(atoms, dim)
+    hslr = project_hslr(embedding, landmarks)
+
+    meta = {}
+    if metadata:
+        meta.update(metadata)
+    meta["landmarkScores"] = hslr["landmark_scores"]
+
+    return {
+        "id": item_id,
+        "text": text,
+        "atoms": atoms,
+        "embedding": [float(x) for x in embedding],
+        "vsa_vector": vsa_vector,
+        "hslr_vector": hslr["vector"],
+        "dominant_landmarks": hslr["dominant_landmarks"],
+        "entropy": hslr["entropy"],
+        "metadata": meta,
+    }
+
+
+def build_query_item(query_text, query_atoms, embedding, landmarks):
+    query = build_memory_item("query", query_text, query_atoms, embedding, landmarks)
+    query["id"] = "query"
+    return query
+
+
+def build_certification_retrieval_context(claim_id, evidence_ids, diagnostics):
+    warnings = []
+
+    high_hslr_low_embedding = [
+        d for d in diagnostics if d["hslrScore"] > 0.75 and d["embeddingScore"] < 0.25
+    ]
+    if high_hslr_low_embedding:
+        warnings.append(
+            "Some candidates have high H-SLR resonance but low embedding similarity; inspect for false analogy."
+        )
+
+    high_entropy = [d for d in diagnostics if d["entropyPenalty"] > 0.85]
+    if high_entropy:
+        warnings.append(
+            "Some candidates have high landmark entropy; inspect for diffuse or unfocused relevance."
+        )
+
+    return {
+        "claimId": claim_id,
+        "evidenceIds": list(evidence_ids),
+        "retrievalDiagnostics": deepcopy(diagnostics),
+        "warnings": warnings,
+    }
+
+
+def hslr_conductance_boost(a, b, lam=0.15):
+    sim = cosine(a["hslr_vector"], b["hslr_vector"])
+    return 1.0 + float(lam) * sim
+
+
+def effective_conductance(base_conductance, a, b, lam=0.15):
+    return float(base_conductance) * hslr_conductance_boost(a, b, lam)
+
+
+def tokenize_text(text):
+    if not text:
+        return []
+
+    return [
+        token
+        for token in re.sub(r"[^a-z0-9_\s-]", " ", text.lower()).split()
+        if token
+    ]
+
+
+def extract_atoms(text, max_atoms=4):
+    tokens = tokenize_text(text)
+    if len(tokens) < 2:
+        return []
+
+    atoms = []
+    max_atoms = max(1, int(max_atoms))
+
+    if len(tokens) >= 3:
+        first = {
+            "subject": tokens[0],
+            "relation": tokens[1],
+            "object": tokens[2],
+        }
+        qualifiers = tokens[3:7]
+        if qualifiers:
+            first["qualifiers"] = qualifiers
+        atoms.append(first)
+
+    cursor = 1
+    while len(atoms) < max_atoms and cursor + 2 < len(tokens):
+        atom = {
+            "subject": tokens[cursor],
+            "relation": "related_to",
+            "object": tokens[cursor + 1],
+            "qualifiers": [tokens[cursor + 2]],
+        }
+        atoms.append(atom)
+        cursor += 3
+
+    if not atoms:
+        atoms.append(
+            {
+                "subject": tokens[0],
+                "relation": "related_to",
+                "object": tokens[1],
+            }
+        )
+
+    return atoms[:max_atoms]

@@ -39,11 +39,11 @@
    (append-file (library OmegaClaw-Core ./memory/history.metta) (swrite $addition)))
 
 (= (remember $str)
-   (progn (py-call (lib_chromadb.remember $str (embed $str) (get_time_as_string)))
+   (progn (py-call (memory_hybrid.remember $str (embed $str) (get_time_as_string)))
           REMEMBER-SUCCESS))
 
 (= (query $str)
-   (py-call (lib_chromadb.query (embed $str) (maxRecallItems))))
+   (py-call (memory_hybrid.query_hybrid $str (embed $str) (maxRecallItems))))
 
 (= (episodes $time)
    (py-call (helper.around_time $time (maxEpisodeRecallLines))))

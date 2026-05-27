@@ -55,17 +55,17 @@ Each item is the triplet:
 
 ```
 (remember $str)
-  → py-call (lib_chromadb.remember $str (embed $str) (get_time_as_string))
+  → py-call (memory_hybrid.remember $str (embed $str) (get_time_as_string))
 ```
 
 ### Semantic read
 
 ```
 (query $str)
-  → py-call (lib_chromadb.query (embed $str) (maxRecallItems))
+  → py-call (memory_hybrid.query_hybrid $str (embed $str) (maxRecallItems))
 ```
 
-Returns the top-`k` items by embedding similarity. **Known issue:** query can miss relevant results when embedding similarity thresholds do not match the query phrasing.
+Returns top-`k` items after hybrid reranking (embedding proximity + VSA structure + H-SLR landmark resonance). **Known issue:** sparse/underspecified phrasing can still miss relevant items.
 
 ### Time-window read
 
