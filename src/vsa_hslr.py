@@ -486,8 +486,11 @@ def novelty_against_selected(candidate, selected):
     if not selected:
         return 1.0
 
-    max_sim = max(cosine(candidate["hslr_vector"], item["hslr_vector"]) for item in selected)
-    return 1.0 - max_sim
+    sims = [cosine(candidate["hslr_vector"], item["hslr_vector"]) for item in selected]
+    max_sim = max(sims)
+    mean_sim = sum(sims) / len(sims)
+    lam = 0.7
+    return 1.0 - (lam * max_sim + (1.0 - lam) * mean_sim)
 
 
 def rerank_hybrid(query, candidates, top_n=24, weights=None):
