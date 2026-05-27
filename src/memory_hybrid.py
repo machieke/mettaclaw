@@ -26,17 +26,19 @@ from vsa_hslr import (
 )
 
 CLIENT = None
-COLLECTION = None
+COLLECTIONS = {}
+
+BASE_COLLECTION_NAME = "memories"
 
 HYBRID_CANDIDATE_POOL = 100
 HYBRID_FINAL_TOP_N = 24
 
 
-def _get_collection():
-    global CLIENT, COLLECTION
+def _get_client():
+    global CLIENT
 
-    if COLLECTION is not None:
-        return COLLECTION
+    if CLIENT is not None:
+        return CLIENT
 
     if chromadb is None:
         raise ModuleNotFoundError(
@@ -44,8 +46,33 @@ def _get_collection():
         ) from _CHROMADB_IMPORT_ERROR
 
     CLIENT = chromadb.PersistentClient(path="./chroma_db")
-    COLLECTION = CLIENT.get_or_create_collection(name="memories", embedding_function=None)
-    return COLLECTION
+    return CLIENT
+
+
+def _collection_name_for_dim(embedding_dim):
+    return "%s_%d" % (BASE_COLLECTION_NAME, int(embedding_dim))
+
+
+def _get_collection_by_name(name):
+    if name in COLLECTIONS:
+        return COLLECTIONS[name]
+
+    client = _get_client()
+    collection = client.get_or_create_collection(name=name, embedding_function=None)
+    COLLECTIONS[name] = collection
+    return collection
+
+
+def _get_collection_for_dim(embedding_dim):
+    return _get_collection_by_name(_collection_name_for_dim(embedding_dim))
+
+
+def _query_collection_candidates(collection, query_embedding, top_k):
+    return collection.query(
+        query_embeddings=[query_embedding],
+        n_results=top_k,
+        include=["documents", "metadatas", "distances", "embeddings"],
+    )
 
 
 def _validate_embedding(embedding, arg_name="embedding"):
@@ -53,6 +80,25 @@ def _validate_embedding(embedding, arg_name="embedding"):
         raise TypeError(
             "%s must be a list of floats (got %s)" % (arg_name, type(embedding).__name__)
         )
+
+
+def _coerce_embedding_vector(raw):
+    if raw is None:
+        return None
+
+    if hasattr(raw, "tolist"):
+        raw = raw.tolist()
+
+    if isinstance(raw, tuple):
+        raw = list(raw)
+
+    if not isinstance(raw, list):
+        return None
+
+    try:
+        return [float(x) for x in raw]
+    except Exception:
+        return None
 
 
 def _parse_atoms_from_meta(meta):
@@ -90,48 +136,86 @@ def _parse_atoms_from_meta(meta):
 
 
 def _query_embedding_candidates(query_embedding, top_k):
-    collection = _get_collection()
-    try:
-        res = collection.query(
-            query_embeddings=[query_embedding],
-            n_results=top_k,
-            include=["documents", "metadatas", "distances", "embeddings"],
-        )
-    except Exception as exc:
-        raise RuntimeError(
-            "memory_hybrid: collection.query failed while requesting embeddings for hybrid rerank"
-        ) from exc
+    dim = len(query_embedding)
+    primary_name = _collection_name_for_dim(dim)
+    legacy_name = BASE_COLLECTION_NAME
 
-    ids = (res.get("ids") or [[]])[0]
-    docs = (res.get("documents") or [[]])[0]
-    metas = (res.get("metadatas") or [[]])[0]
-    embs = (res.get("embeddings") or [[]])[0]
+    query_errors = []
 
-    out = []
-    for i, item_id in enumerate(ids):
-        doc = docs[i] if i < len(docs) else ""
-        meta = metas[i] if i < len(metas) and isinstance(metas[i], dict) else {}
-        emb = embs[i] if i < len(embs) and isinstance(embs[i], list) else None
-
-        if emb is None:
+    for collection_name in [primary_name, legacy_name]:
+        if collection_name == legacy_name and collection_name == primary_name:
             continue
 
-        out.append(
-            {
-                "id": item_id,
-                "text": doc or "",
-                "metadata": meta,
-                "embedding": [float(x) for x in emb],
-            }
-        )
+        try:
+            collection = _get_collection_by_name(collection_name)
+            res = _query_collection_candidates(collection, query_embedding, top_k)
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "expecting embedding with dimension" in msg:
+                query_errors.append((collection_name, str(exc)))
+                continue
+            raise RuntimeError(
+                "memory_hybrid: query failed for collection '%s'" % collection_name
+            ) from exc
 
-    if ids and not out:
-        raise RuntimeError(
-            "memory_hybrid: candidate embeddings unavailable from Chroma query result; "
-            "cannot run hybrid rerank"
-        )
+        ids = (res.get("ids") or [[]])[0]
+        docs = (res.get("documents") or [[]])[0]
+        metas = (res.get("metadatas") or [[]])[0]
+        embs_outer = res.get("embeddings") or [[]]
+        embs = embs_outer[0] if embs_outer else []
 
-    return out
+        if hasattr(embs, "tolist"):
+            embs = embs.tolist()
+        if not isinstance(embs, list):
+            embs = []
+
+        if ids and len(embs) < len(ids):
+            # Chroma may return embeddings as empty/unsupported shape on query;
+            # fallback to an id-based fetch so hybrid rerank can proceed.
+            try:
+                get_res = collection.get(ids=ids, include=["embeddings"])
+                get_embs = get_res.get("embeddings")
+                if hasattr(get_embs, "tolist"):
+                    get_embs = get_embs.tolist()
+                if isinstance(get_embs, list):
+                    embs = get_embs
+            except Exception:
+                pass
+
+        out = []
+        for i, item_id in enumerate(ids):
+            doc = docs[i] if i < len(docs) else ""
+            meta = metas[i] if i < len(metas) and isinstance(metas[i], dict) else {}
+            raw_emb = embs[i] if i < len(embs) else None
+            emb = _coerce_embedding_vector(raw_emb)
+
+            if emb is None:
+                continue
+
+            out.append(
+                {
+                    "id": item_id,
+                    "text": doc or "",
+                    "metadata": meta,
+                    "embedding": emb,
+                }
+            )
+
+        if ids and not out:
+            raise RuntimeError(
+                "memory_hybrid: candidate embeddings unavailable from Chroma query result; "
+                "cannot run hybrid rerank"
+            )
+
+        if out:
+            return out
+
+    if query_errors:
+        # If every attempted collection failed with a dimension mismatch,
+        # return empty recall instead of raising to keep skill behavior stable.
+        return []
+
+    return []
 
 
 def remember(content, embedding, time):
@@ -158,13 +242,18 @@ def remember(content, embedding, time):
         "retrieval_version": "vsa_hslr_mvp_v1",
     }
 
-    collection = _get_collection()
-    collection.add(
-        ids=[item_id],
-        documents=[content],
-        embeddings=[embedding],
-        metadatas=[metadata],
-    )
+    collection = _get_collection_for_dim(len(embedding))
+    try:
+        collection.add(
+            ids=[item_id],
+            documents=[content],
+            embeddings=[embedding],
+            metadatas=[metadata],
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            "memory_hybrid: failed writing to collection '%s'" % collection.name
+        ) from exc
     return item_id
 
 
@@ -178,8 +267,15 @@ def forget_ids(item_ids):
         raise TypeError("item_ids must be a list of str")
     if not item_ids:
         return []
-    collection = _get_collection()
-    collection.delete(ids=item_ids)
+    # IDs can live in different dimensional collections. Attempt delete across all.
+    client = _get_client()
+    collections = client.list_collections()
+    for col in collections:
+        name = col.name if hasattr(col, "name") else str(col)
+        try:
+            _get_collection_by_name(name).delete(ids=item_ids)
+        except Exception:
+            continue
     return item_ids
 
 
