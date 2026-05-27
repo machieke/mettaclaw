@@ -209,7 +209,53 @@ def default_landmarks(dim):
     return landmarks
 
 
+def semantic_landmarks(embed_text_fn, dim, prompt_template="{label} {type}"):
+    if not callable(embed_text_fn):
+        raise TypeError("embed_text_fn must be callable")
+
+    dim = int(dim)
+    if dim <= 0:
+        raise ValueError("dim must be > 0")
+
+    landmarks = []
+    for spec in LANDMARK_SPECS:
+        landmark = dict(spec)
+        prompt = prompt_template.format(**spec)
+        embedding = embed_text_fn(prompt)
+        if hasattr(embedding, "tolist"):
+            embedding = embedding.tolist()
+        if isinstance(embedding, tuple):
+            embedding = list(embedding)
+        if not isinstance(embedding, list):
+            raise TypeError("semantic landmark embedding must be a list")
+        if len(embedding) != dim:
+            raise ValueError(
+                "semantic landmark dimension mismatch: expected %d got %d"
+                % (dim, len(embedding))
+            )
+        landmark["embedding"] = l2_normalize([float(x) for x in embedding])
+        landmarks.append(landmark)
+
+    return landmarks
+
+
+def _is_bipolar_symbolic_vector(vec):
+    if not vec:
+        return False
+    for x in vec:
+        fx = float(x)
+        if fx != 1.0 and fx != -1.0:
+            return False
+    return True
+
+
 def project_hslr(embedding, landmarks, frequencies=DEFAULT_HSLR_FREQUENCIES):
+    if _is_bipolar_symbolic_vector(embedding):
+        raise ValueError(
+            "project_hslr expects semantic embedding vectors, got +/-1 symbolic hypervector; "
+            "use a text embedding model output instead"
+        )
+
     features = []
     landmark_scores = {}
     scored = []
