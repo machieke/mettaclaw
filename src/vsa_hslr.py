@@ -51,6 +51,70 @@ LANDMARK_SPECS = [
 
 _LANDMARK_CACHE = {}
 
+VERB_META_CATEGORY_MAP = {
+    "owes": ("obligation", "causality"),
+    "promises": ("obligation", "causality"),
+    "commits": ("obligation", "causality"),
+    "expects": ("obligation", "analogy"),
+    "requires": ("obligation", "constraint"),
+    "refuses": ("negation", "equilibrium"),
+    "prevents": ("negation", "causality"),
+    "inhibits": ("negation", "causality"),
+    "suppresses": ("negation", "equilibrium"),
+    "disrupts": ("negation", "causality"),
+    "negates": ("negation", "contradiction"),
+    "drives": ("causality", "flow"),
+    "generates": ("causality", "diffusion"),
+    "produces": ("causality", "diffusion"),
+    "catalyzes": ("causality", "diffusion"),
+    "enables": ("causality", "flow"),
+    "creates": ("causality", "diffusion"),
+    "evolves": ("causality", "diffusion"),
+    "emerges": ("causality", "abstraction"),
+    "transforms": ("causality", "flow"),
+    "delivers": ("causality", "flow"),
+    "optimizes": ("causality", "equilibrium"),
+    "amplifies": ("flow", "causality"),
+    "absorbs": ("diffusion", "flow"),
+    "dissipates": ("diffusion", "flow"),
+    "expands": ("diffusion", "flow"),
+    "consumes": ("flow", "cost"),
+    "constrains": ("equilibrium", "causality"),
+    "stabilizes": ("equilibrium", "control"),
+    "regulates": ("control", "equilibrium"),
+    "maintains": ("equilibrium", "repair"),
+    "balances": ("equilibrium", "flow"),
+    "destabilizes": ("negation", "equilibrium"),
+    "adapts": ("flow", "equilibrium"),
+    "structures": ("abstraction", "classification"),
+    "organizes": ("classification", "equilibrium"),
+    "compresses": ("compression", "classification"),
+    "separates": ("classification", "negation"),
+    "links": ("analogy", "flow"),
+    "coordinates": ("classification", "control"),
+    "stores": ("memory", "classification"),
+    "retrieves": ("memory", "flow"),
+    "predicts": ("prediction", "analogy"),
+    "trusts": ("abstraction", "analogy"),
+    "validates": ("evidence", "trust"),
+}
+
+
+def _build_verb_meta_lookup():
+    lookup = dict(VERB_META_CATEGORY_MAP)
+    for verb, categories in VERB_META_CATEGORY_MAP.items():
+        if verb.endswith("ies") and len(verb) > 4:
+            lookup.setdefault(verb[:-3] + "y", categories)
+        if verb.endswith("es") and len(verb) > 3:
+            lookup.setdefault(verb[:-1], categories)
+            lookup.setdefault(verb[:-2], categories)
+        if verb.endswith("s") and len(verb) > 2:
+            lookup.setdefault(verb[:-1], categories)
+    return lookup
+
+
+VERB_META_CATEGORY_LOOKUP = _build_verb_meta_lookup()
+
 
 def _u32(value):
     return value & 0xFFFFFFFF
@@ -154,8 +218,16 @@ def encode_atom(atom, dim=DEFAULT_VSA_DIM):
     obj = atom.get("object")
     qualifiers = atom.get("qualifiers") or []
     meta = atom.get("meta") or []
+    meta_categories = atom.get("meta_categories") or []
     if isinstance(meta, str):
         meta = [meta]
+    if isinstance(meta_categories, str):
+        meta_categories = [meta_categories]
+    merged_meta = []
+    for m in list(meta) + list(meta_categories):
+        sm = str(m).strip()
+        if sm:
+            merged_meta.append(sm)
 
     if subject:
         parts.append(bind(symbol_vector("ROLE:SUBJECT", dim), symbol_vector(str(subject), dim)))
@@ -169,7 +241,7 @@ def encode_atom(atom, dim=DEFAULT_VSA_DIM):
     for q in qualifiers:
         parts.append(bind(symbol_vector("ROLE:QUALIFIER", dim), symbol_vector(str(q), dim)))
 
-    for m in meta:
+    for m in merged_meta:
         parts.append(bind(symbol_vector("ROLE:META", dim), symbol_vector(str(m), dim)))
 
     return bundle(parts, dim)
@@ -578,6 +650,24 @@ def infer_meta_categories(atom):
     if any(token in bag for token in ("before", "after", "by", "until", "then", "schedule", "deadline", "when")):
         categories.append("temporal_order")
 
+    relation_variants = []
+    if relation:
+        relation_variants.append(relation)
+        relation_variants.extend(relation.split("_"))
+        relation_variants.extend(relation.split("-"))
+    relation_variants.extend(tokenize_text(relation))
+    relation_variants.extend(tokenize_text(bag))
+
+    for raw in relation_variants:
+        token = str(raw).strip().lower()
+        if not token:
+            continue
+
+        mapped = VERB_META_CATEGORY_LOOKUP.get(token)
+
+        if mapped:
+            categories.extend(mapped)
+
     seen = set()
     out = []
     for x in categories:
@@ -624,6 +714,7 @@ def _build_atom(subject, relation, obj, qualifiers=None, meta=None):
                 seen.add(x)
                 deduped.append(x)
         atom["meta"] = deduped
+        atom["meta_categories"] = list(deduped)
 
     return atom
 

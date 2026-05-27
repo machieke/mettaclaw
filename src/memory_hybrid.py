@@ -143,6 +143,17 @@ def _parse_atoms_from_meta(meta):
                 out["meta"] = [str(x) for x in atom["meta"]]
             elif atom["meta"] is not None:
                 out["meta"] = [str(atom["meta"])]
+        if "meta_categories" in atom:
+            if isinstance(atom["meta_categories"], list):
+                out["meta_categories"] = [str(x) for x in atom["meta_categories"]]
+            elif atom["meta_categories"] is not None:
+                out["meta_categories"] = [str(atom["meta_categories"])]
+
+        # Keep both fields aligned for backward and forward compatibility.
+        if "meta_categories" in out and "meta" not in out:
+            out["meta"] = list(out["meta_categories"])
+        elif "meta" in out and "meta_categories" not in out:
+            out["meta_categories"] = list(out["meta"])
         sanitized.append(out)
 
     return sanitized
