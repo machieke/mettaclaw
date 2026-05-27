@@ -249,18 +249,90 @@ def _is_bipolar_symbolic_vector(vec):
     return True
 
 
+def _coerce_numeric_vector(raw, field_name):
+    if raw is None:
+        raise TypeError("%s is required" % field_name)
+
+    if hasattr(raw, "tolist"):
+        raw = raw.tolist()
+    if isinstance(raw, tuple):
+        raw = list(raw)
+
+    if not isinstance(raw, list):
+        raise TypeError("%s must be a list-like numeric vector" % field_name)
+
+    try:
+        return [float(x) for x in raw]
+    except Exception as exc:
+        raise TypeError("%s must contain only numeric values" % field_name) from exc
+
+
+def _normalize_landmarks(landmarks, expected_dim):
+    if isinstance(landmarks, dict):
+        items = []
+        for key, value in landmarks.items():
+            if isinstance(value, dict):
+                item = dict(value)
+                item.setdefault("id", str(key))
+            else:
+                item = {"id": str(key), "embedding": value}
+            items.append(item)
+    elif isinstance(landmarks, (list, tuple)):
+        items = list(landmarks)
+    else:
+        raise TypeError("landmarks must be a list/tuple or a dict of landmarks")
+
+    normalized = []
+    for idx, item in enumerate(items):
+        if isinstance(item, dict):
+            landmark_id = item.get("id") or item.get("label") or item.get("name") or ("landmark_%d" % idx)
+            raw_embedding = item.get("embedding")
+            if raw_embedding is None:
+                raw_embedding = item.get("vector")
+            if raw_embedding is None:
+                raw_embedding = item.get("hslr_vector")
+            weight = float(item.get("weight", 1.0))
+        else:
+            landmark_id = "landmark_%d" % idx
+            raw_embedding = item
+            weight = 1.0
+
+        vec = _coerce_numeric_vector(raw_embedding, "landmark[%s].embedding" % landmark_id)
+        if len(vec) != expected_dim:
+            raise ValueError(
+                "landmark '%s' dimension mismatch: expected %d got %d"
+                % (landmark_id, expected_dim, len(vec))
+            )
+
+        normalized.append(
+            {
+                "id": str(landmark_id),
+                "embedding": vec,
+                "weight": weight,
+            }
+        )
+
+    if not normalized:
+        raise ValueError("landmarks must not be empty")
+
+    return normalized
+
+
 def project_hslr(embedding, landmarks, frequencies=DEFAULT_HSLR_FREQUENCIES):
+    embedding = _coerce_numeric_vector(embedding, "embedding")
     if _is_bipolar_symbolic_vector(embedding):
         raise ValueError(
             "project_hslr expects semantic embedding vectors, got +/-1 symbolic hypervector; "
             "use a text embedding model output instead"
         )
 
+    normalized_landmarks = _normalize_landmarks(landmarks, len(embedding))
+
     features = []
     landmark_scores = {}
     scored = []
 
-    for landmark in landmarks:
+    for landmark in normalized_landmarks:
         sim = cosine(embedding, landmark["embedding"])
         d = 1.0 - sim
         weight = float(landmark.get("weight", 1.0))
