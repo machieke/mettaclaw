@@ -53,7 +53,7 @@ When `&loops` hits zero and no new message has arrived, the loop skips the LLM c
 Two kinds of error are reported back into `&error`:
 
 - **Parse failure** (`MULTI_COMMAND_FAILURE_...`) — the LLM did not produce a valid s-expression.
-- **Per-skill failure** (`SINGLE_COMMAND_FORMAT_ERROR_...`) — one skill call failed.
+- **Per-skill failure** (`SINGLE_COMMAND_EXECUTION_ERROR_...`) — one skill call failed during command execution.
 
 Errors are appended to the episodic trace so the agent sees them and can self-correct.
 

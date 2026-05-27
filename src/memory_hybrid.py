@@ -50,7 +50,9 @@ def _get_collection():
 
 def _validate_embedding(embedding, arg_name="embedding"):
     if not isinstance(embedding, list) or not all(isinstance(x, (int, float)) for x in embedding):
-        raise TypeError("%s must be a list of floats" % arg_name)
+        raise TypeError(
+            "%s must be a list of floats (got %s)" % (arg_name, type(embedding).__name__)
+        )
 
 
 def _parse_atoms_from_meta(meta):
@@ -89,11 +91,16 @@ def _parse_atoms_from_meta(meta):
 
 def _query_embedding_candidates(query_embedding, top_k):
     collection = _get_collection()
-    res = collection.query(
-        query_embeddings=[query_embedding],
-        n_results=top_k,
-        include=["documents", "metadatas", "distances", "embeddings"],
-    )
+    try:
+        res = collection.query(
+            query_embeddings=[query_embedding],
+            n_results=top_k,
+            include=["documents", "metadatas", "distances", "embeddings"],
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            "memory_hybrid: collection.query failed while requesting embeddings for hybrid rerank"
+        ) from exc
 
     ids = (res.get("ids") or [[]])[0]
     docs = (res.get("documents") or [[]])[0]
@@ -116,6 +123,12 @@ def _query_embedding_candidates(query_embedding, top_k):
                 "metadata": meta,
                 "embedding": [float(x) for x in emb],
             }
+        )
+
+    if ids and not out:
+        raise RuntimeError(
+            "memory_hybrid: candidate embeddings unavailable from Chroma query result; "
+            "cannot run hybrid rerank"
         )
 
     return out
@@ -226,34 +239,43 @@ def query_with_ids_hybrid(
     if not raw_candidates:
         return [], []
 
-    landmarks = default_landmarks(len(query_embedding))
-    query_atoms = extract_atoms(query_text)
-    query_item = build_query_item(query_text, query_atoms, query_embedding, landmarks)
+    try:
+        landmarks = default_landmarks(len(query_embedding))
+        query_atoms = extract_atoms(query_text)
+        query_item = build_query_item(query_text, query_atoms, query_embedding, landmarks)
+    except Exception as exc:
+        raise RuntimeError("memory_hybrid: failed building query item for rerank") from exc
 
     candidates = []
-    for row in raw_candidates:
-        doc = row["text"]
-        meta = row.get("metadata") or {}
-        atoms = _parse_atoms_from_meta(meta)
-        if not atoms:
-            atoms = extract_atoms(doc)
+    try:
+        for row in raw_candidates:
+            doc = row["text"]
+            meta = row.get("metadata") or {}
+            atoms = _parse_atoms_from_meta(meta)
+            if not atoms:
+                atoms = extract_atoms(doc)
 
-        memory_item = build_memory_item(
-            item_id=row["id"],
-            text=doc,
-            atoms=atoms,
-            embedding=row["embedding"],
-            landmarks=landmarks,
-            metadata=meta,
+            memory_item = build_memory_item(
+                item_id=row["id"],
+                text=doc,
+                atoms=atoms,
+                embedding=row["embedding"],
+                landmarks=landmarks,
+                metadata=meta,
+            )
+            candidates.append(memory_item)
+    except Exception as exc:
+        raise RuntimeError("memory_hybrid: failed building candidate items for rerank") from exc
+
+    try:
+        reranked = rerank_hybrid(
+            query=query_item,
+            candidates=candidates,
+            top_n=top_n,
+            weights=weights or DEFAULT_RERANK_WEIGHTS,
         )
-        candidates.append(memory_item)
-
-    reranked = rerank_hybrid(
-        query=query_item,
-        candidates=candidates,
-        top_n=top_n,
-        weights=weights or DEFAULT_RERANK_WEIGHTS,
-    )
+    except Exception as exc:
+        raise RuntimeError("memory_hybrid: rerank_hybrid failed") from exc
 
     out = []
     for item in reranked["items"]:
