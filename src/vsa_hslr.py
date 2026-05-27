@@ -153,6 +153,9 @@ def encode_atom(atom, dim=DEFAULT_VSA_DIM):
     relation = atom.get("relation")
     obj = atom.get("object")
     qualifiers = atom.get("qualifiers") or []
+    meta = atom.get("meta") or []
+    if isinstance(meta, str):
+        meta = [meta]
 
     if subject:
         parts.append(bind(symbol_vector("ROLE:SUBJECT", dim), symbol_vector(str(subject), dim)))
@@ -165,6 +168,9 @@ def encode_atom(atom, dim=DEFAULT_VSA_DIM):
 
     for q in qualifiers:
         parts.append(bind(symbol_vector("ROLE:QUALIFIER", dim), symbol_vector(str(q), dim)))
+
+    for m in meta:
+        parts.append(bind(symbol_vector("ROLE:META", dim), symbol_vector(str(m), dim)))
 
     return bundle(parts, dim)
 
@@ -524,43 +530,209 @@ def tokenize_text(text):
     ]
 
 
-def extract_atoms(text, max_atoms=4):
+def _normalize_phrase(text, max_tokens=10):
     tokens = tokenize_text(text)
-    if len(tokens) < 2:
-        return []
+    if not tokens:
+        return ""
+    return " ".join(tokens[: int(max_tokens)])
 
+
+def infer_meta_categories(atom):
+    relation = str(atom.get("relation") or "").lower()
+    subject = str(atom.get("subject") or "").lower()
+    obj = str(atom.get("object") or "").lower()
+    qualifiers = atom.get("qualifiers") or []
+
+    bag = " ".join([relation, subject, obj, " ".join(str(x).lower() for x in qualifiers)])
+    categories = []
+
+    if relation in {"commit_to", "obligated_to", "prohibited_from", "responsible_for"}:
+        categories.extend(["obligation", "commitment"])
+    if any(
+        token in bag
+        for token in (
+            "commit",
+            "promise",
+            "pledge",
+            "agree to",
+            "must",
+            "should",
+            "required",
+            "oblig",
+            "due",
+            "deadline",
+            "need to",
+            "has to",
+        )
+    ):
+        categories.extend(["obligation", "commitment"])
+
+    if any(token in bag for token in ("goal", "target", "objective", "aim", "plan")):
+        categories.append("goal")
+    if any(token in bag for token in ("because", "cause", "causal", "lead to", "result", "impact", "effect")):
+        categories.append("causality")
+    if any(token in bag for token in ("evidence", "proof", "source", "citation", "data", "according to")):
+        categories.append("evidence")
+    if any(token in bag for token in ("risk", "failure", "danger", "threat", "uncertain", "uncertainty")):
+        categories.append("risk")
+    if any(token in bag for token in ("before", "after", "by", "until", "then", "schedule", "deadline", "when")):
+        categories.append("temporal_order")
+
+    seen = set()
+    out = []
+    for x in categories:
+        if x not in seen:
+            seen.add(x)
+            out.append(x)
+    return out
+
+
+def _build_atom(subject, relation, obj, qualifiers=None, meta=None):
+    subject = _normalize_phrase(subject, max_tokens=8)
+    relation = _normalize_phrase(relation, max_tokens=4)
+    obj = _normalize_phrase(obj, max_tokens=12)
+
+    if not subject or not relation or not obj:
+        return None
+
+    atom = {
+        "subject": subject,
+        "relation": relation,
+        "object": obj,
+    }
+
+    if qualifiers:
+        qvals = []
+        for q in qualifiers:
+            qn = _normalize_phrase(q, max_tokens=6)
+            if qn:
+                qvals.append(qn)
+        if qvals:
+            atom["qualifiers"] = qvals
+
+    inferred_meta = infer_meta_categories(atom)
+    if meta:
+        if isinstance(meta, str):
+            meta = [meta]
+        inferred_meta.extend(str(x) for x in meta if x)
+
+    if inferred_meta:
+        seen = set()
+        deduped = []
+        for x in inferred_meta:
+            if x not in seen:
+                seen.add(x)
+                deduped.append(x)
+        atom["meta"] = deduped
+
+    return atom
+
+
+def _extract_structured_atoms(text):
     atoms = []
+    clauses = [c.strip() for c in re.split(r"[.;\n]+", str(text)) if c.strip()]
+    if not clauses:
+        clauses = [str(text).strip()]
+
+    patterns = [
+        (
+            re.compile(r"^(?P<subject>.+?)\s+(?:commits?|promises?|pledges?|agrees?)\s+to\s+(?P<object>.+)$", re.IGNORECASE),
+            "commit_to",
+            ["obligation", "commitment"],
+        ),
+        (
+            re.compile(
+                r"^(?P<subject>.+?)\s+(?:must|should|needs?\s+to|need\s+to|has\s+to|required\s+to)\s+(?P<object>.+)$",
+                re.IGNORECASE,
+            ),
+            "obligated_to",
+            ["obligation"],
+        ),
+        (
+            re.compile(r"^(?P<subject>.+?)\s+is\s+responsible\s+for\s+(?P<object>.+)$", re.IGNORECASE),
+            "responsible_for",
+            ["obligation", "agency"],
+        ),
+        (
+            re.compile(r"^(?P<subject>.+?)\s+(?:must\s+not|cannot|can'?t|should\s+not)\s+(?P<object>.+)$", re.IGNORECASE),
+            "prohibited_from",
+            ["obligation", "constraint"],
+        ),
+        (
+            re.compile(r"^(?P<subject>.+?)\s+because\s+(?P<object>.+)$", re.IGNORECASE),
+            "caused_by",
+            ["causality"],
+        ),
+        (
+            re.compile(r"^(?P<subject>.+?)\s+leads?\s+to\s+(?P<object>.+)$", re.IGNORECASE),
+            "leads_to",
+            ["causality"],
+        ),
+        (
+            re.compile(r"^(?P<subject>.+?)\s+is\s+(?P<object>.+)$", re.IGNORECASE),
+            "is_a",
+            None,
+        ),
+        (
+            re.compile(r"^(?P<subject>.+?)\s+has\s+(?P<object>.+)$", re.IGNORECASE),
+            "has",
+            None,
+        ),
+        (
+            re.compile(r"^(?P<subject>.+?)\s+uses?\s+(?P<object>.+)$", re.IGNORECASE),
+            "uses",
+            None,
+        ),
+    ]
+
+    for clause in clauses:
+        stripped = clause.strip()
+        if not stripped:
+            continue
+        matched = False
+        for regex, relation, meta in patterns:
+            m = regex.match(stripped)
+            if not m:
+                continue
+            atom = _build_atom(
+                m.group("subject"),
+                relation,
+                m.group("object"),
+                meta=meta,
+            )
+            if atom:
+                atoms.append(atom)
+                matched = True
+            break
+        if matched:
+            continue
+
+        tokens = tokenize_text(stripped)
+        if len(tokens) >= 3:
+            atom = _build_atom(tokens[0], tokens[1], tokens[2], qualifiers=tokens[3:7])
+            if atom:
+                atoms.append(atom)
+        elif len(tokens) >= 2:
+            atom = _build_atom(tokens[0], "related_to", tokens[1], qualifiers=tokens[2:5])
+            if atom:
+                atoms.append(atom)
+
+    return atoms
+
+
+def extract_atoms(text, max_atoms=4):
     max_atoms = max(1, int(max_atoms))
-
-    if len(tokens) >= 3:
-        first = {
-            "subject": tokens[0],
-            "relation": tokens[1],
-            "object": tokens[2],
-        }
-        qualifiers = tokens[3:7]
-        if qualifiers:
-            first["qualifiers"] = qualifiers
-        atoms.append(first)
-
-    cursor = 1
-    while len(atoms) < max_atoms and cursor + 2 < len(tokens):
-        atom = {
-            "subject": tokens[cursor],
-            "relation": "related_to",
-            "object": tokens[cursor + 1],
-            "qualifiers": [tokens[cursor + 2]],
-        }
-        atoms.append(atom)
-        cursor += 3
+    atoms = _extract_structured_atoms(text)
 
     if not atoms:
-        atoms.append(
-            {
-                "subject": tokens[0],
-                "relation": "related_to",
-                "object": tokens[1],
-            }
-        )
+        tokens = tokenize_text(text)
+        if len(tokens) >= 3:
+            fallback = _build_atom(tokens[0], tokens[1], tokens[2], qualifiers=tokens[3:7])
+            if fallback:
+                atoms.append(fallback)
+        elif len(tokens) >= 2:
+            fallback = _build_atom(tokens[0], "related_to", tokens[1], qualifiers=tokens[2:5])
+            if fallback:
+                atoms.append(fallback)
 
     return atoms[:max_atoms]

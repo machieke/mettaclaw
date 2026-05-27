@@ -23,15 +23,23 @@ from vsa_hslr import (
     default_landmarks,
     extract_atoms,
     rerank_hybrid,
+    semantic_landmarks,
 )
 
 CLIENT = None
 COLLECTIONS = {}
+LANDMARKS_CACHE = {}
+SEMANTIC_LANDMARKS_FAILED_DIMS = set()
 
 BASE_COLLECTION_NAME = "memories"
 
 HYBRID_CANDIDATE_POOL = 100
 HYBRID_FINAL_TOP_N = 24
+
+try:
+    import lib_llm_ext
+except Exception:  # pragma: no cover
+    lib_llm_ext = None
 
 
 def _get_client():
@@ -130,9 +138,85 @@ def _parse_atoms_from_meta(meta):
             out["object"] = str(atom["object"])
         if "qualifiers" in atom and isinstance(atom["qualifiers"], list):
             out["qualifiers"] = [str(x) for x in atom["qualifiers"]]
+        if "meta" in atom:
+            if isinstance(atom["meta"], list):
+                out["meta"] = [str(x) for x in atom["meta"]]
+            elif atom["meta"] is not None:
+                out["meta"] = [str(atom["meta"])]
         sanitized.append(out)
 
     return sanitized
+
+
+def _landmark_mode():
+    mode = os.environ.get("OMEGACLAW_HSLR_LANDMARK_MODE", "auto").strip().lower()
+    if mode not in {"auto", "semantic", "symbolic"}:
+        return "auto"
+    return mode
+
+
+def _build_semantic_landmarks(dim):
+    if lib_llm_ext is None:
+        raise RuntimeError("lib_llm_ext unavailable")
+
+    if not hasattr(lib_llm_ext, "useLocalEmbedding"):
+        raise RuntimeError("lib_llm_ext.useLocalEmbedding unavailable")
+
+    # If local embeddings are not initialized yet, try to initialize once.
+    try:
+        if hasattr(lib_llm_ext, "initLocalEmbedding"):
+            lib_llm_ext.initLocalEmbedding()
+    except Exception:
+        pass
+
+    def _embed(text):
+        vec = lib_llm_ext.useLocalEmbedding(text)
+        if hasattr(vec, "tolist"):
+            vec = vec.tolist()
+        if isinstance(vec, tuple):
+            vec = list(vec)
+        if not isinstance(vec, list):
+            raise TypeError("useLocalEmbedding must return a list")
+        return [float(x) for x in vec]
+
+    return semantic_landmarks(
+        embed_text_fn=_embed,
+        dim=int(dim),
+        prompt_template="landmark: {label}; type: {type}; semantic id: {id}",
+    )
+
+
+def _get_landmarks_for_embedding_dim(dim):
+    dim = int(dim)
+    mode = _landmark_mode()
+
+    cache_key = (mode, dim)
+    cached = LANDMARKS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    if mode == "symbolic":
+        landmarks = default_landmarks(dim)
+        LANDMARKS_CACHE[cache_key] = landmarks
+        return landmarks
+
+    if mode in {"auto", "semantic"}:
+        can_try_semantic = (mode == "semantic") or (dim not in SEMANTIC_LANDMARKS_FAILED_DIMS)
+        if can_try_semantic:
+            try:
+                landmarks = _build_semantic_landmarks(dim)
+                LANDMARKS_CACHE[cache_key] = landmarks
+                return landmarks
+            except Exception as exc:
+                if mode == "semantic":
+                    raise RuntimeError(
+                        "memory_hybrid: semantic landmarks requested but unavailable"
+                    ) from exc
+                SEMANTIC_LANDMARKS_FAILED_DIMS.add(dim)
+
+    landmarks = default_landmarks(dim)
+    LANDMARKS_CACHE[cache_key] = landmarks
+    return landmarks
 
 
 def _query_embedding_candidates(query_embedding, top_k):
@@ -231,7 +315,7 @@ def remember(content, embedding, time):
     item_id = str(uuid.uuid4())
 
     atoms = extract_atoms(content)
-    landmarks = default_landmarks(len(embedding))
+    landmarks = _get_landmarks_for_embedding_dim(len(embedding))
     memory_item = build_memory_item(item_id, content, atoms, embedding, landmarks)
 
     metadata = {
@@ -336,7 +420,7 @@ def query_with_ids_hybrid(
         return [], []
 
     try:
-        landmarks = default_landmarks(len(query_embedding))
+        landmarks = _get_landmarks_for_embedding_dim(len(query_embedding))
         query_atoms = extract_atoms(query_text)
         query_item = build_query_item(query_text, query_atoms, query_embedding, landmarks)
     except Exception as exc:
