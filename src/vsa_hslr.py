@@ -224,9 +224,12 @@ def encode_atom(atom, dim=DEFAULT_VSA_DIM):
     if isinstance(meta_categories, str):
         meta_categories = [meta_categories]
     merged_meta = []
+    seen_meta = set()
     for m in list(meta) + list(meta_categories):
         sm = str(m).strip()
-        if sm:
+        sm_key = sm.lower()
+        if sm and sm_key not in seen_meta:
+            seen_meta.add(sm_key)
             merged_meta.append(sm)
 
     if subject:
@@ -242,7 +245,10 @@ def encode_atom(atom, dim=DEFAULT_VSA_DIM):
         parts.append(bind(symbol_vector("ROLE:QUALIFIER", dim), symbol_vector(str(q), dim)))
 
     for m in merged_meta:
-        parts.append(bind(symbol_vector("ROLE:META", dim), symbol_vector(str(m), dim)))
+        role_key = "ROLE:META_" + re.sub(r"[^a-z0-9]+", "_", str(m).lower()).strip("_").upper()
+        if role_key == "ROLE:META_":
+            role_key = "ROLE:META_UNKNOWN"
+        parts.append(bind(symbol_vector(role_key, dim), symbol_vector(str(m), dim)))
 
     return bundle(parts, dim)
 
