@@ -1,3 +1,4 @@
+import itertools
 import math
 import re
 from copy import deepcopy
@@ -259,6 +260,195 @@ def encode_memory_vsa(atoms, dim=DEFAULT_VSA_DIM):
         return symbol_vector("EMPTY_ATOMS", dim)
 
     return bundle([encode_atom(atom, dim) for atom in atoms], dim)
+
+
+def _vec_add(a, b):
+    if len(a) != len(b):
+        raise ValueError("vector dimension mismatch in add")
+    return [float(a[i]) + float(b[i]) for i in range(len(a))]
+
+
+def _vec_sub(a, b):
+    if len(a) != len(b):
+        raise ValueError("vector dimension mismatch in sub")
+    return [float(a[i]) - float(b[i]) for i in range(len(a))]
+
+
+def _vec_sign(values):
+    out = []
+    for x in values:
+        fx = float(x)
+        if fx > 0.0:
+            out.append(1.0)
+        elif fx < 0.0:
+            out.append(-1.0)
+        else:
+            out.append(0.0)
+    return out
+
+
+def _bundle_sign(vectors):
+    if not vectors:
+        return []
+
+    out = [float(x) for x in vectors[0]]
+    for vec in vectors[1:]:
+        out = _vec_add(out, vec)
+    return _vec_sign(out)
+
+
+def _vec_xor_bipolar(a, b):
+    if len(a) != len(b):
+        raise ValueError("vector dimension mismatch in xor")
+    return [-1.0 if float(a[i]) != float(b[i]) else 1.0 for i in range(len(a))]
+
+
+def decode_atoms(vsa_bundle, known_symbols, roles=None, max_atoms=4, threshold=0.02, top_k=3):
+    """
+    Iterative peel-extract decoder for multi-atom VSA bundles.
+
+    Returns a list of role->symbol dicts, e.g.:
+      [{"ROLE:SUBJECT": "...", "ROLE:RELATION": "...", "ROLE:OBJECT": "..."}, ...]
+    """
+    if roles is None:
+        roles = ["ROLE:SUBJECT", "ROLE:RELATION", "ROLE:OBJECT"]
+
+    if not isinstance(vsa_bundle, (list, tuple)):
+        raise TypeError("vsa_bundle must be a list/tuple")
+    if not isinstance(known_symbols, (list, tuple, set)):
+        raise TypeError("known_symbols must be a list/tuple/set")
+    if not isinstance(roles, (list, tuple)) or not roles:
+        raise TypeError("roles must be a non-empty list/tuple")
+
+    roles = [str(r) for r in roles]
+    max_atoms = max(1, int(max_atoms))
+    top_k = max(1, int(top_k))
+    threshold = float(threshold)
+
+    dim = len(vsa_bundle)
+    if dim == 0:
+        return []
+
+    symbols = []
+    seen = set()
+    for raw in known_symbols:
+        s = str(raw).strip()
+        if s and s not in seen:
+            seen.add(s)
+            symbols.append(s)
+    if not symbols:
+        return []
+
+    b = [float(x) for x in vsa_bundle]
+    if any(abs(x) > 1.0 for x in b):
+        b = _vec_sign(b)
+
+    sym_vecs = {s: symbol_vector(s, dim) for s in symbols}
+    role_vecs = {r: symbol_vector(r, dim) for r in roles}
+
+    extracted = []
+    for _ in range(max_atoms):
+        candidates = {}
+        for role in roles:
+            unbound = bind(b, role_vecs[role])
+            scored = [(s, cosine(unbound, sv)) for s, sv in sym_vecs.items()]
+            scored.sort(key=lambda x: -x[1])
+            candidates[role] = scored[:top_k]
+
+        if any(not candidates.get(role) for role in roles):
+            break
+
+        best_atom = None
+        best_score = -2.0
+
+        role_candidate_lists = [candidates[role] for role in roles]
+        for combo in itertools.product(*role_candidate_lists):
+            parts = []
+            atom = {}
+            for role, (symbol, _) in zip(roles, combo):
+                atom[role] = symbol
+                parts.append(bind(role_vecs[role], sym_vecs[symbol]))
+
+            recon = _bundle_sign(parts)
+            score = cosine(b, recon)
+            if score > best_score:
+                best_score = score
+                best_atom = atom
+
+        if best_atom is None or best_score < threshold:
+            break
+
+        recon = _bundle_sign([bind(role_vecs[r], sym_vecs[best_atom[r]]) for r in roles])
+        b = _vec_sign(_vec_sub(b, recon))
+        extracted.append(best_atom)
+
+    return extracted
+
+
+def peel_extract(bundle, id_vecs, level_vecs, max_iter=10, threshold=0.05):
+    """
+    Peel id->level bindings from a bundled XOR vector.
+
+    Args:
+      bundle: bundled vector (list/tuple)
+      id_vecs: dict of {id_key: id_vector}
+      level_vecs: list/tuple of level vectors
+    Returns:
+      list of tuples: (best_key, best_rank, best_cos)
+    """
+    if not isinstance(bundle, (list, tuple)):
+        raise TypeError("bundle must be a list/tuple")
+    if not isinstance(id_vecs, dict) or not id_vecs:
+        raise TypeError("id_vecs must be a non-empty dict")
+    if not isinstance(level_vecs, (list, tuple)) or not level_vecs:
+        raise TypeError("level_vecs must be a non-empty list/tuple")
+
+    dim = len(bundle)
+    if dim == 0:
+        return []
+
+    for key, vec in id_vecs.items():
+        if not isinstance(vec, (list, tuple)) or len(vec) != dim:
+            raise ValueError("id_vecs[%s] must be a vector of dim %d" % (key, dim))
+    for idx, vec in enumerate(level_vecs):
+        if not isinstance(vec, (list, tuple)) or len(vec) != dim:
+            raise ValueError("level_vecs[%d] must be a vector of dim %d" % (idx, dim))
+
+    extracted = []
+    remaining = list(id_vecs.keys())
+    b = [float(x) for x in bundle]
+    if any(abs(x) > 1.0 for x in b):
+        b = _vec_sign(b)
+
+    max_iter = max(1, int(max_iter))
+    threshold = float(threshold)
+
+    for _ in range(max_iter):
+        if not remaining:
+            break
+
+        best_cos = -2.0
+        best_rank = -1
+        best_key = None
+
+        for candidate in remaining:
+            q = _vec_xor_bipolar(b, id_vecs[candidate])
+            rank = max(range(len(level_vecs)), key=lambda j: cosine(q, level_vecs[j]))
+            cs = cosine(q, level_vecs[rank])
+            if cs > best_cos:
+                best_cos = cs
+                best_rank = rank
+                best_key = candidate
+
+        if best_key is None or best_cos < threshold:
+            break
+
+        extracted.append((best_key, best_rank, best_cos))
+        remaining.remove(best_key)
+        recon = _vec_xor_bipolar(id_vecs[best_key], level_vecs[best_rank])
+        b = _vec_sign(_vec_sub(b, recon))
+
+    return extracted
 
 
 def entropy_from_scores(scores):
