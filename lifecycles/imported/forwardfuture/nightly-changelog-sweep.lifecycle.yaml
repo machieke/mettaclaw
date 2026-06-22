@@ -1,0 +1,330 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.nightly-changelog-sweep
+name: The nightly changelog loop
+domain: Engineering
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/nightly-changelog-sweep/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: 008
+  slug: nightly-changelog-sweep
+  author: Matthew Berman
+  published: '2026-06-16'
+  modified: '2026-06-17'
+summary: A scheduled coding-agent workflow that reviews the previous day's changes and keeps user-facing release history complete and current.
+rationale: A daily reconciliation makes omissions visible while the context is still fresh. Limiting entries to what users should know keeps the changelog useful instead of turning it into a raw commit feed.
+tags:
+- AI coding agent
+- nightly changelog
+- release notes workflow
+- changelog automation
+- daily repository review
+activation_conditions:
+- id: activation.default
+  description: Use this when a project changes frequently enough that user-facing release notes can drift from merged pull requests, commits, deployments, and product changes.
+  required_context:
+  - user goal
+  - authority scope
+  - repository contents
+  required_tools:
+  - git + repository access
+  - deployment/release tooling
+  required_authority:
+  - read relevant context
+  - record evidence
+  - make bounded workspace changes
+  - create branch or pull request
+  - human approval for production action
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - repository contents
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - pull request URL or patch summary
+  updates: []
+  reads:
+  - source catalog entry
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: collect_the_previous_day_s_merged
+  type: work
+  description: Collect the previous day's merged pull requests, commits, deployments, and other in-scope changes.
+- id: identify_which_changes_affect_users_and
+  type: analysis
+  description: Identify which changes affect users and compare them with the current changelog.
+- id: add_concise_dated_entries_with_useful
+  type: work
+  description: Add concise dated entries with useful references while preserving existing content and avoiding duplicates.
+- id: run_the_relevant_checks_and_record
+  type: evaluation
+  description: Run the relevant checks and record either the validated update or the fact that no user-facing entry was needed.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: collect_the_previous_day_s_merged
+  guard: source_loop_context_ready
+- from: collect_the_previous_day_s_merged
+  to: identify_which_changes_affect_users_and
+  guard: collect_the_previous_day_s_merged_completed
+- from: identify_which_changes_affect_users_and
+  to: add_concise_dated_entries_with_useful
+  guard: identify_which_changes_affect_users_and_completed
+- from: add_concise_dated_entries_with_useful
+  to: run_the_relevant_checks_and_record
+  guard: add_concise_dated_entries_with_useful_completed
+- from: run_the_relevant_checks_and_record
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: collect_the_previous_day_s_merged
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+- state: identify_which_changes_affect_users_and
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+- state: add_concise_dated_entries_with_useful
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+- state: run_the_relevant_checks_and_record
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: Every user-relevant change from the previous day is accounted for. The changelog is updated and validated, or the no-change result is recorded.
+  evaluator: human_approval + deterministic evidence
+  evidence_required:
+  - execution record
+  - evaluator result
+  - pull request URL or patch summary
+  - reviewer verdict
+  - deployment or release metadata
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden: []
+  notes:
+  - Use the underlying change and product behavior as the source of truth. Commit titles alone can overstate, understate, or misclassify what users experienced.
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  - make bounded reversible workspace edits
+  - prepare reviewable version-control changes
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.overnight-docs-sweep
+  title: The docs sweep
+  url: https://signals.forwardfuture.ai/loop-library/loops/overnight-docs-sweep/
+- id: forwardfuture.repository-cleanup-loop
+  title: The repository cleanup loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/repository-cleanup-loop/
+composition:
+  can_precede:
+  - forwardfuture.overnight-docs-sweep
+  - forwardfuture.repository-cleanup-loop
+  can_follow: []
+  can_embed: []
+source_prompt: |-
+  Each night, review changes from the previous day and update the changelog with anything users should know.

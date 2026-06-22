@@ -1,0 +1,318 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.ui-ux-score-loop
+name: The UI/UX Score Loop
+domain: Design
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/ui-ux-score-loop/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: '036'
+  slug: ui-ux-score-loop
+  author: Hayden Cassar (@hcassar93)
+  published: '2026-06-20'
+  modified: '2026-06-20'
+summary: A browser-based review that completes a real user task, scores each meaningful screen with the same checklist, improves weak spots, and retests the whole task.
+rationale: A clean browser session exposes problems that saved logins, cookies, and remembered settings can hide. Repeating the same task with the same scoring rubric makes the result comparable instead of relying on a vague impression that the interface feels better.
+tags:
+- UI UX score
+- browser flow audit
+- responsive design review
+- fresh browser state
+- user experience improvement
+activation_conditions:
+- id: activation.default
+  description: Use this for a real task such as signup, login, onboarding, checkout, sharing, or creating and editing an item when the entire experience can be exercised in a browser and scored consistently.
+  required_context:
+  - user goal
+  - authority scope
+  - stable verification command
+  - evaluation rubric
+  required_tools:
+  - test runner + coverage tool
+  required_authority:
+  - read relevant context
+  - record evidence
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - stable verification command
+  - evaluation rubric
+  - success rubric or criteria
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - audit report
+  - verification report
+  updates: []
+  reads:
+  - source catalog entry
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: choose_the_user_task_starting_url
+  type: decision
+  description: Choose the user task, starting URL, success target, browser, clean-session rule, screen sizes, light or dark modes, screens to capture, and anything the agent must not change.
+- id: complete_the_task_once_without_editing
+  type: work
+  description: Complete the task once without editing; capture normal screens plus meaningful loading, error, recovery, and success states, then score each with the same user-focused rubric.
+- id: improve_the_weakest_safe_area_start
+  type: work
+  description: Improve the weakest safe area, start a new clean browser session, and repeat the entire task under the same conditions so before-and-after scores are comparable.
+- id: keep_only_changes_that_improve_the
+  type: work
+  description: Keep only changes that improve the target without hurting another important screen; stop on success, two passes with no gain, blocked access, or required approval.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: choose_the_user_task_starting_url
+  guard: source_loop_context_ready
+- from: choose_the_user_task_starting_url
+  to: complete_the_task_once_without_editing
+  guard: choose_the_user_task_starting_url_completed
+- from: complete_the_task_once_without_editing
+  to: improve_the_weakest_safe_area_start
+  guard: complete_the_task_once_without_editing_completed
+- from: improve_the_weakest_safe_area_start
+  to: keep_only_changes_that_improve_the
+  guard: improve_the_weakest_safe_area_start_completed
+- from: keep_only_changes_that_improve_the
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: choose_the_user_task_starting_url
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: complete_the_task_once_without_editing
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: improve_the_weakest_safe_area_start
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: keep_only_changes_that_improve_the
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: The complete user task scores better without making another important screen worse. The final dashboard shows the same entry point, fresh browser state, screen sizes, modes, scoring rubric, screenshots, score changes, and stop reason for every retained improvement.
+  evaluator: hybrid
+  evidence_required:
+  - execution record
+  - evaluator result
+  - test output
+  - audit report
+  - reviewer verdict
+  - rubric score report
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden: []
+  notes:
+  - "A flow means a user goal, such as signing up or checking out\u2014not a guessed web address. A screen size is sometimes called a viewport; a mode may be light or dark. Judge what the user can see and do, not hidden console output."
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.war-loops-frontend-designer
+  title: 'War Loops: frontend reconstruction'
+  url: https://signals.forwardfuture.ai/loop-library/loops/war-loops-frontend-designer/
+- id: forwardfuture.full-product-evaluation-loop
+  title: The full product evaluation loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/full-product-evaluation-loop/
+composition:
+  can_precede:
+  - forwardfuture.war-loops-frontend-designer
+  - forwardfuture.full-product-evaluation-loop
+  can_follow: []
+  can_embed: []
+source_prompt: "Improve [user flow, such as signup] at [URL] until [completion criterion]. In a real browser, start each pass from fresh state\u2014no saved login, cookies, or site data. Capture meaningful screens at the agreed sizes and modes, score them with one checklist, and improve the weakest safe area. Rerun the whole flow and keep only regression-free changes. Stop on success, two full passes with no gain, blocked access, or required approval. Return scores, screenshots, changes, and stop reason."

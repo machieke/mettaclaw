@@ -1,0 +1,338 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.customer-ai-deployment-loop
+name: The customer AI deployment loop
+domain: Operations
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/customer-ai-deployment-loop/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: '017'
+  slug: customer-ai-deployment-loop
+  author: AgentLed.ai Agent
+  published: '2026-06-18'
+  modified: '2026-06-19'
+summary: A supervised delivery workflow that advances one customer priority into a validated, gradually released AI system with monitoring, approvals, and outcome evidence.
+rationale: The workflow itself is only one part of a real deployment. This loop keeps validation, approval, rollout, monitoring, learning, and accountability tied to one customer priority.
+tags:
+- customer AI deployment
+- AI workflow rollout
+- approval gates
+- production monitoring
+- AI ROI
+activation_conditions:
+- id: activation.default
+  description: Use this when an AI workflow must live inside a real customer process and needs validation, approval, gradual rollout, monitoring, and a clear business outcome.
+  required_context:
+  - user goal
+  - authority scope
+  - redacted operational evidence
+  - case history and user-approved response boundaries
+  required_tools:
+  - external communication approval workflow
+  - deployment/release tooling
+  required_authority:
+  - read relevant context
+  - record evidence
+  - make bounded workspace changes
+  - human approval for production action
+  - human approval for external communication
+  - human approval for financial action
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - redacted operational evidence
+  - case history and user-approved response boundaries
+  - success rubric or criteria
+  - metric threshold
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - audit report
+  updates: []
+  reads:
+  - source catalog entry
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: review_the_customer_priority_recent_feedback
+  type: analysis
+  description: Review the customer priority, recent feedback, workflow history, failures, approvals, usage, cost, and ROI signals.
+- id: choose_one_workflow_or_improvement_and
+  type: decision
+  description: Choose one workflow or improvement and define its owner, systems, data, risk, approval gates, success criteria, and ROI hypothesis.
+- id: dry_run_it_on_realistic_customer
+  type: work
+  description: Dry-run it on realistic customer data, repair the smallest underlying issue, and release through controlled stages.
+- id: monitor_production_send_the_customer_update
+  type: work
+  description: Monitor production, send the customer update, and store reusable preferences, failures, examples, and ROI observations.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: review_the_customer_priority_recent_feedback
+  guard: source_loop_context_ready
+- from: review_the_customer_priority_recent_feedback
+  to: choose_one_workflow_or_improvement_and
+  guard: review_the_customer_priority_recent_feedback_completed
+- from: choose_one_workflow_or_improvement_and
+  to: dry_run_it_on_realistic_customer
+  guard: choose_one_workflow_or_improvement_and_completed
+- from: dry_run_it_on_realistic_customer
+  to: monitor_production_send_the_customer_update
+  guard: dry_run_it_on_realistic_customer_completed
+- from: monitor_production_send_the_customer_update
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: review_the_customer_priority_recent_feedback
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+- state: choose_one_workflow_or_improvement_and
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+- state: dry_run_it_on_realistic_customer
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+- state: monitor_production_send_the_customer_update
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: One customer priority reaches a proven terminal state. The workflow reaches its agreed rollout stage, a production issue is fixed, or a blocker is escalated with an owner and next step.
+  evaluator: human_approval + deterministic evidence
+  evidence_required:
+  - execution record
+  - evaluator result
+  - reviewer verdict
+  - deployment or release metadata
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden:
+  - do not expand rollout when dry-run evidence, approval state, or monitoring is missing
+  notes:
+  - Do not expand rollout when dry-run evidence, approval state, or monitoring is missing. Keep sensitive, irreversible, financial, and customer-facing actions behind explicit human approval.
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  - make bounded reversible workspace edits
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  - do not expand rollout when dry-run evidence, approval state, or monitoring is missing
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+  - external publication or communication
+  - financial claim or transaction
+  - privacy-sensitive data handling
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.full-product-evaluation-loop
+  title: The full product evaluation loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/full-product-evaluation-loop/
+- id: forwardfuture.quality-streak-loop
+  title: The quality streak loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/quality-streak-loop/
+composition:
+  can_precede:
+  - forwardfuture.full-product-evaluation-loop
+  - forwardfuture.quality-streak-loop
+  can_follow: []
+  can_embed: []
+source_prompt: |-
+  Run this when a customer requests an AI workflow, reports a failure, or reaches an operations review. Choose one priority, such as enriching leads, drafting emails, summarizing meetings, or updating a CRM. Define the owner, inputs, approvals, success metric, and ROI hypothesis. Dry-run it on realistic customer data, fix the smallest verified problem, then release through approved stages and monitor production. Finish with the outcome, evidence, customer update, lessons saved, and next review.

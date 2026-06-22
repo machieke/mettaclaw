@@ -392,6 +392,7 @@ help() {
     echo -e "\tstart start new docker container"
     echo -e "\tstop stop docker container"
     echo -e "\tclean remove container and clean up memory"
+    echo -e "\tlifecycle manage lifecycle definitions"
     echo
     echo -e "Options:"
     echo -e "\t-s <auth secret> set secret for the communication channel (default is 0000)"
@@ -423,6 +424,11 @@ options() {
 
     command=${1}
     shift 1
+    if [[ "${command}" == "lifecycle" ]]; then
+        command_args=("$@")
+        return 0
+    fi
+    OPTIND=1
 
     while getopts s:t:p:u:c:d: flag
     do
@@ -438,6 +444,7 @@ options() {
                ;;
         esac
     done
+    command_args=("${@:OPTIND}")
 
     case "${provider}" in
         Anthropic)
@@ -528,12 +535,18 @@ clean() {
     docker volume rm omegaclaw-memory
 }
 
+lifecycle() {
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    python3 "${script_dir}/../src/lifecycle/cli.py" "$@"
+}
+
 set -euo pipefail
 options "$@"
 case "${command}" in
     start) start ;;
     stop) stop ;;
     clean) clean ;;
+    lifecycle) lifecycle "${command_args[@]}" ;;
     -h) help ;;
     *) image="${command}"
        bootstrap

@@ -1,0 +1,209 @@
+schema_version: omegaclaw.lifecycle.index.v0.1
+source:
+  publisher: Forward Future
+  library: Loop Library
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  imported_at: '2026-06-22T12:20:22Z'
+  catalog_updated: '2026-06-21'
+count: 50
+lifecycles:
+- id: forwardfuture.overnight-docs-sweep
+  file: overnight-docs-sweep.lifecycle.yaml
+  domain: Engineering
+  name: The docs sweep
+- id: forwardfuture.architecture-satisfaction-loop
+  file: architecture-satisfaction-loop.lifecycle.yaml
+  domain: Engineering
+  name: The architecture satisfaction loop
+- id: forwardfuture.sub-50ms-page-load-loop
+  file: sub-50ms-page-load-loop.lifecycle.yaml
+  domain: Engineering
+  name: The sub-50 ms page-load loop
+- id: forwardfuture.production-error-sweep
+  file: production-error-sweep.lifecycle.yaml
+  domain: Engineering
+  name: The production error sweep
+- id: forwardfuture.100-percent-test-coverage-loop
+  file: 100-percent-test-coverage-loop.lifecycle.yaml
+  domain: Engineering
+  name: The 100% test coverage loop
+- id: forwardfuture.seo-geo-visibility-loop
+  file: seo-geo-visibility-loop.lifecycle.yaml
+  domain: Content
+  name: The SEO/GEO visibility loop
+- id: forwardfuture.exhaustive-logging-coverage-loop
+  file: exhaustive-logging-coverage-loop.lifecycle.yaml
+  domain: Engineering
+  name: The logging coverage loop
+- id: forwardfuture.nightly-changelog-sweep
+  file: nightly-changelog-sweep.lifecycle.yaml
+  domain: Engineering
+  name: The nightly changelog loop
+- id: forwardfuture.quality-streak-loop
+  file: quality-streak-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The quality streak loop
+- id: forwardfuture.full-product-evaluation-loop
+  file: full-product-evaluation-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The full product evaluation loop
+- id: forwardfuture.test-suite-speed-loop
+  file: test-suite-speed-loop.lifecycle.yaml
+  domain: Engineering
+  name: The test-suite speed loop
+- id: forwardfuture.repository-cleanup-loop
+  file: repository-cleanup-loop.lifecycle.yaml
+  domain: Engineering
+  name: The repository cleanup loop
+- id: forwardfuture.stale-safe-batch-release-loop
+  file: stale-safe-batch-release-loop.lifecycle.yaml
+  domain: Operations
+  name: The stale-safe batch release loop
+- id: forwardfuture.production-data-cleanup-loop
+  file: production-data-cleanup-loop.lifecycle.yaml
+  domain: Operations
+  name: The production data cleanup loop
+- id: forwardfuture.post-release-baseline-loop
+  file: post-release-baseline-loop.lifecycle.yaml
+  domain: Operations
+  name: The post-release baseline loop
+- id: forwardfuture.ticket-to-pr-ready-loop
+  file: ticket-to-pr-ready-loop.lifecycle.yaml
+  domain: Engineering
+  name: The ticket-to-PR-ready loop
+- id: forwardfuture.customer-ai-deployment-loop
+  file: customer-ai-deployment-loop.lifecycle.yaml
+  domain: Operations
+  name: The customer AI deployment loop
+- id: forwardfuture.product-update-podcast-loop
+  file: product-update-podcast-loop.lifecycle.yaml
+  domain: Content
+  name: The product update podcast loop
+- id: forwardfuture.clodex-adversarial-review-loop
+  file: clodex-adversarial-review-loop.lifecycle.yaml
+  domain: Engineering
+  name: The Clodex adversarial-review loop
+- id: forwardfuture.loop-harness-verification-loop
+  file: loop-harness-verification-loop.lifecycle.yaml
+  domain: Engineering
+  name: The Loop Harness verification loop
+- id: forwardfuture.boeing-747-benchmark
+  file: boeing-747-benchmark.lifecycle.yaml
+  domain: Design
+  name: The Boeing 747 benchmark
+- id: forwardfuture.war-loops-frontend-designer
+  file: war-loops-frontend-designer.lifecycle.yaml
+  domain: Design
+  name: 'War Loops: frontend reconstruction'
+- id: forwardfuture.self-improving-champion-loop
+  file: self-improving-champion-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The self-improving champion loop
+- id: forwardfuture.devils-advocate-design-loop
+  file: devils-advocate-design-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The devil's-advocate loop
+- id: forwardfuture.fresh-clone-loop
+  file: fresh-clone-loop.lifecycle.yaml
+  domain: Engineering
+  name: The fresh-clone loop
+- id: forwardfuture.infinite-clickbait-loop
+  file: infinite-clickbait-loop.lifecycle.yaml
+  domain: Design
+  name: The Infinite Clickbait thumbnail loop
+- id: forwardfuture.autonomy-loop
+  file: autonomy-loop.lifecycle.yaml
+  domain: Engineering
+  name: The autonomy-loop builder-reviewer loop
+- id: forwardfuture.codex-completion-contract-loop
+  file: codex-completion-contract-loop.lifecycle.yaml
+  domain: Engineering
+  name: The Codex completion-contract loop
+- id: forwardfuture.revolve-self-improvement-loop
+  file: revolve-self-improvement-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The Revolve versioned-experiment loop
+- id: forwardfuture.five-minute-repository-maintainer-loop
+  file: five-minute-repository-maintainer-loop.lifecycle.yaml
+  domain: Engineering
+  name: The five-minute repository maintainer loop
+- id: forwardfuture.recent-feedback-sweep
+  file: recent-feedback-sweep.lifecycle.yaml
+  domain: Engineering
+  name: The recent-feedback sweep
+- id: forwardfuture.promise-to-proof-loop
+  file: promise-to-proof-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The promise-to-proof loop
+- id: forwardfuture.propagation-compliance-loop
+  file: propagation-compliance-loop.lifecycle.yaml
+  domain: Engineering
+  name: The propagation compliance loop
+- id: forwardfuture.multi-llm-convergence-loop
+  file: multi-llm-convergence-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The multi-LLM convergence loop
+- id: forwardfuture.goal-forge-loop
+  file: goal-forge-loop.lifecycle.yaml
+  domain: Engineering
+  name: The Goal Forge loop
+- id: forwardfuture.ui-ux-score-loop
+  file: ui-ux-score-loop.lifecycle.yaml
+  domain: Design
+  name: The UI/UX Score Loop
+- id: forwardfuture.cold-load-trimmer-loop
+  file: cold-load-trimmer-loop.lifecycle.yaml
+  domain: Engineering
+  name: The cold-load trimmer loop
+- id: forwardfuture.pixel-safe-css-trim-loop
+  file: pixel-safe-css-trim-loop.lifecycle.yaml
+  domain: Design
+  name: The pixel-safe CSS trim loop
+- id: forwardfuture.easy-onboarding-loop
+  file: easy-onboarding-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The easy onboarding loop
+- id: forwardfuture.accessibility-repair-loop
+  file: accessibility-repair-loop.lifecycle.yaml
+  domain: Design
+  name: The accessibility repair loop
+- id: forwardfuture.housekeeper-loop
+  file: housekeeper-loop.lifecycle.yaml
+  domain: Engineering
+  name: The housekeeper loop
+- id: forwardfuture.axelrod-subagent-arena-loop
+  file: axelrod-subagent-arena-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The Axelrod subagent arena loop
+- id: forwardfuture.prepare-new-project-loop
+  file: prepare-new-project-loop.lifecycle.yaml
+  domain: Engineering
+  name: The prepare-a-new-project loop
+- id: forwardfuture.test-stabilizer-loop
+  file: test-stabilizer-loop.lifecycle.yaml
+  domain: Engineering
+  name: The test stabilizer loop
+- id: forwardfuture.artifact-to-skill-loop
+  file: artifact-to-skill-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The artifact-to-skill loop
+- id: forwardfuture.strip-miner-loop
+  file: strip-miner-loop.lifecycle.yaml
+  domain: Evaluation
+  name: The Strip Miner loop
+- id: forwardfuture.living-story-loop
+  file: living-story-loop.lifecycle.yaml
+  domain: Operations
+  name: The Living Story loop
+- id: forwardfuture.groundtruth-audit-loop
+  file: groundtruth-audit-loop.lifecycle.yaml
+  domain: Engineering
+  name: The Groundtruth loop
+- id: forwardfuture.recovery-proof-loop
+  file: recovery-proof-loop.lifecycle.yaml
+  domain: Operations
+  name: The Recovery Proof loop
+- id: forwardfuture.refund-follow-up-loop
+  file: refund-follow-up-loop.lifecycle.yaml
+  domain: Operations
+  name: The refund follow-up loop

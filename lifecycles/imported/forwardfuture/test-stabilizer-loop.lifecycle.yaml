@@ -1,0 +1,316 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.test-stabilizer-loop
+name: The test stabilizer loop
+domain: Engineering
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/test-stabilizer-loop/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: '044'
+  slug: test-stabilizer-loop
+  author: hungtv27 (@hungtv27)
+  published: '2026-06-20'
+  modified: '2026-06-20'
+summary: A flaky-test repair workflow that measures inconsistent results, fixes one root cause at a time, and stops after a defined streak of stable full-suite runs.
+rationale: Repeated runs turn intermittent failures into measurable evidence. Repairing the most frequent flake first and requiring a full-suite streak prevents a local fix from hiding another source of instability.
+tags:
+- flaky test repair
+- test suite stabilization
+- intermittent test failures
+- test reliability loop
+- root cause testing
+activation_conditions:
+- id: activation.default
+  description: Use this when a test suite produces inconsistent results across otherwise comparable runs and the failures may come from shared state, timing, ordering, or external dependencies.
+  required_context:
+  - user goal
+  - authority scope
+  - stable verification command
+  required_tools:
+  - test runner + coverage tool
+  required_authority:
+  - read relevant context
+  - record evidence
+  - make bounded workspace changes
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - stable verification command
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - audit report
+  - verification report
+  updates: []
+  reads:
+  - source catalog entry
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: choose_the_test_suite_the_required
+  type: evaluation
+  description: Choose the test suite, the required run count, and the conditions that must stay fixed, then run the complete suite repeatedly and record every inconsistent test.
+- id: select_the_most_frequent_flake_reproduce
+  type: decision
+  description: Select the most frequent flake, reproduce it as narrowly as practical, and identify the underlying shared-state, timing, ordering, or dependency failure.
+- id: fix_the_test_or_product_code
+  type: evaluation
+  description: Fix the test or product code without adding a blind sleep or retry, then run the affected test repeatedly before returning to the complete suite.
+- id: repeat_until_the_required_number_of
+  type: report
+  description: Repeat until the required number of consecutive full-suite runs pass, progress stalls, or approval is needed, and report every root cause, fix, quarantine, and remaining blocker.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: choose_the_test_suite_the_required
+  guard: source_loop_context_ready
+- from: choose_the_test_suite_the_required
+  to: select_the_most_frequent_flake_reproduce
+  guard: choose_the_test_suite_the_required_completed
+- from: select_the_most_frequent_flake_reproduce
+  to: fix_the_test_or_product_code
+  guard: select_the_most_frequent_flake_reproduce_completed
+- from: fix_the_test_or_product_code
+  to: repeat_until_the_required_number_of
+  guard: fix_the_test_or_product_code_completed
+- from: repeat_until_the_required_number_of
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: choose_the_test_suite_the_required
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: select_the_most_frequent_flake_reproduce
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: fix_the_test_or_product_code
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: repeat_until_the_required_number_of
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: The full test suite passes for the required consecutive-run streak. The repaired test passes repeatedly, [N] consecutive full-suite runs are green under the recorded conditions, and no blind sleep or retry hides an unresolved cause.
+  evaluator: deterministic
+  evidence_required:
+  - execution record
+  - evaluator result
+  - test output
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden:
+  - do not report the suite as fully stabilized while unresolved tests remain quarantined
+  notes:
+  - Choose [N] before the first run and keep the environment comparable. Quarantine is a visible temporary containment step, not proof of repair; record its reason and do not report the suite as fully stabilized while unresolved tests remain quarantined.
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  - make bounded reversible workspace edits
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  - do not report the suite as fully stabilized while unresolved tests remain quarantined
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.quality-streak-loop
+  title: The quality streak loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/quality-streak-loop/
+- id: forwardfuture.test-suite-speed-loop
+  title: The test-suite speed loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/test-suite-speed-loop/
+composition:
+  can_precede:
+  - forwardfuture.quality-streak-loop
+  - forwardfuture.test-suite-speed-loop
+  can_follow: []
+  can_embed: []
+source_prompt: "Run [test suite] [N] times under the same conditions and list tests whose result changes. Fix the most frequent flake at its root cause\u2014shared state, timing, ordering, or an external dependency\u2014never with a blind sleep or retry. Run that test [N] times, then rerun the full suite. Repeat until [N] consecutive full-suite runs pass, progress stalls, or approval is required. Return each flake, root cause, fix, evidence, and justified quarantine."

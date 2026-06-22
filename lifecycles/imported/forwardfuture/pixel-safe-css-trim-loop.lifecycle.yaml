@@ -1,0 +1,321 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.pixel-safe-css-trim-loop
+name: The pixel-safe CSS trim loop
+domain: Design
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/pixel-safe-css-trim-loop/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: 038
+  slug: pixel-safe-css-trim-loop
+  author: Christian Katzmann
+  published: '2026-06-20'
+  modified: '2026-06-20'
+summary: A stylesheet cleanup workflow that removes one piece of unused or redundant CSS at a time and keeps it removed only when every tested screen looks identical.
+rationale: Screenshots taken before cleanup preserve the current appearance as the standard. Exact image comparison and one deletion per round catch visual changes that an automated coverage report cannot understand, including rules that matter only because of their order.
+tags:
+- CSS cleanup
+- pixel safe CSS
+- visual regression testing
+- dead CSS removal
+- stylesheet optimization
+activation_conditions:
+- id: activation.default
+  description: Use this when a website's styling files may contain unused declarations, duplicated rules, or old overrides and representative pages and interactions can be captured in repeatable screenshots.
+  required_context:
+  - user goal
+  - authority scope
+  - stable verification command
+  - case history and user-approved response boundaries
+  required_tools:
+  - test runner + coverage tool
+  required_authority:
+  - read relevant context
+  - record evidence
+  - make bounded workspace changes
+  - human approval for external communication
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - stable verification command
+  - case history and user-approved response boundaries
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - audit report
+  - verification report
+  updates: []
+  reads:
+  - source catalog entry
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: before_deleting_styling_code_list_representative
+  type: report
+  description: Before deleting styling code, list representative pages, screen sizes, light and dark modes, conditional content, hover and keyboard-focus states, and other important variants; capture screenshots and record the final built CSS size.
+- id: use_a_css_coverage_report_to
+  type: evaluation
+  description: Use a CSS coverage report to suggest declarations or rules that may be unused, then remove one candidate from the maintainable source file.
+- id: rebuild_run_project_checks_and_recreate
+  type: evaluation
+  description: Rebuild, run project checks, and recreate every screenshot; keep the deletion only when all images are pixel-identical and the built CSS is smaller, otherwise revert it.
+- id: repeat_until_no_well_supported_candidate
+  type: work
+  description: Repeat until no well-supported candidate remains, repeated attempts save nothing, the screenshots cannot cover the affected behavior, or approval is required.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: before_deleting_styling_code_list_representative
+  guard: source_loop_context_ready
+- from: before_deleting_styling_code_list_representative
+  to: use_a_css_coverage_report_to
+  guard: before_deleting_styling_code_list_representative_completed
+- from: use_a_css_coverage_report_to
+  to: rebuild_run_project_checks_and_recreate
+  guard: use_a_css_coverage_report_to_completed
+- from: rebuild_run_project_checks_and_recreate
+  to: repeat_until_no_well_supported_candidate
+  guard: rebuild_run_project_checks_and_recreate_completed
+- from: repeat_until_no_well_supported_candidate
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: before_deleting_styling_code_list_representative
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: use_a_css_coverage_report_to
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: rebuild_run_project_checks_and_recreate
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: repeat_until_no_well_supported_candidate
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: The delivered stylesheet is smaller while every tested screen remains pixel-identical. The same project checks and screenshots pass after each retained deletion, the built CSS file sent to users is smaller, and untested browsers, screens, or interactions remain explicit risks.
+  evaluator: deterministic
+  evidence_required:
+  - execution record
+  - evaluator result
+  - coverage report
+  - test output
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden: []
+  notes:
+  - CSS is the code that controls a page's appearance. A coverage report can suggest that a rule was not used during one visit, but it cannot prove the rule is unnecessary everywhere. Add uncertain browsers and interaction states before deleting their styles.
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  - make bounded reversible workspace edits
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+  - external publication or communication
+  - non-reversible cleanup
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.cold-load-trimmer-loop
+  title: The cold-load trimmer loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/cold-load-trimmer-loop/
+- id: forwardfuture.ui-ux-score-loop
+  title: The UI/UX Score Loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/ui-ux-score-loop/
+composition:
+  can_precede:
+  - forwardfuture.cold-load-trimmer-loop
+  - forwardfuture.ui-ux-score-loop
+  can_follow: []
+  can_embed: []
+source_prompt: |-
+  Reduce the CSS styling code [site] sends to users without changing tested screens. First capture representative pages, sizes, themes, and interactions, and record the built CSS size. Treat coverage reports only as suggestions. Remove one declaration or rule, rebuild, and rerun screenshots and project checks. Keep it only if every screenshot is pixel-identical and built CSS is smaller; otherwise revert. Stop when no supported candidate remains, progress stalls, or approval is required. Return reduction, evidence, and untested states.

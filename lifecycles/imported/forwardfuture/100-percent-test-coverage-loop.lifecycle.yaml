@@ -1,0 +1,332 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.100-percent-test-coverage-loop
+name: The 100% test coverage loop
+domain: Engineering
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/100-percent-test-coverage-loop/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: '005'
+  slug: 100-percent-test-coverage-loop
+  author: Matthew Berman
+  published: '2026-06-13'
+  modified: '2026-06-17'
+summary: A goal-based coding-agent workflow that identifies uncovered behavior, adds meaningful tests, and stops when the full suite passes at 100% coverage.
+rationale: A concrete coverage target gives the agent a measurable stopping condition and makes skipped code visible. Risk-first ordering keeps the work focused on behavior that matters.
+tags:
+- AI coding agent
+- 100 percent test coverage
+- test coverage workflow
+- automated testing
+- coding agent prompt
+activation_conditions:
+- id: activation.default
+  description: Use this when 100% coverage is an explicit project requirement and the repository has a trustworthy coverage command, clear exclusions, and a test suite that can be run repeatedly.
+  required_context:
+  - user goal
+  - authority scope
+  - repository contents
+  - stable verification command
+  - evaluation rubric
+  required_tools:
+  - git + repository access
+  - test runner + coverage tool
+  required_authority:
+  - read relevant context
+  - record evidence
+  - create branch or pull request
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - repository contents
+  - stable verification command
+  - evaluation rubric
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - audit report
+  - verification report
+  updates: []
+  reads:
+  - source catalog entry
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: run_the_complete_test_suite_with
+  type: evaluation
+  description: Run the complete test suite with coverage and save the baseline report.
+- id: prioritize_uncovered_branches_and_behavior_by
+  type: decision
+  description: Prioritize uncovered branches and behavior by risk instead of file order.
+- id: add_tests_that_assert_meaningful_outcomes
+  type: evaluation
+  description: Add tests that assert meaningful outcomes, failure paths, and boundary conditions.
+- id: repeat_until_the_full_suite_passes
+  type: evaluation
+  description: Repeat until the full suite passes and the configured coverage report reaches 100%.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: run_the_complete_test_suite_with
+  guard: source_loop_context_ready
+- from: run_the_complete_test_suite_with
+  to: prioritize_uncovered_branches_and_behavior_by
+  guard: run_the_complete_test_suite_with_completed
+- from: prioritize_uncovered_branches_and_behavior_by
+  to: add_tests_that_assert_meaningful_outcomes
+  guard: prioritize_uncovered_branches_and_behavior_by_completed
+- from: add_tests_that_assert_meaningful_outcomes
+  to: repeat_until_the_full_suite_passes
+  guard: add_tests_that_assert_meaningful_outcomes_completed
+- from: repeat_until_the_full_suite_passes
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: run_the_complete_test_suite_with
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: prioritize_uncovered_branches_and_behavior_by
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: add_tests_that_assert_meaningful_outcomes
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: repeat_until_the_full_suite_passes
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: The full test suite passes at 100% coverage. Use the project's coverage report as the source of truth.
+  evaluator: hybrid
+  evidence_required:
+  - execution record
+  - evaluator result
+  - coverage report
+  - test output
+  - reviewer verdict
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden: []
+  notes:
+  - Coverage measures which code ran, not whether the assertions are good. Review test quality, avoid tests that only execute lines, and keep justified generated-code or platform exclusions explicit.
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  - prepare reviewable version-control changes
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.architecture-satisfaction-loop
+  title: The architecture satisfaction loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/architecture-satisfaction-loop/
+- id: forwardfuture.production-error-sweep
+  title: The production error sweep
+  url: https://signals.forwardfuture.ai/loop-library/loops/production-error-sweep/
+composition:
+  can_precede:
+  - forwardfuture.architecture-satisfaction-loop
+  - forwardfuture.production-error-sweep
+  can_follow: []
+  can_embed: []
+source_prompt: |-
+  Add tests until we have 100% test coverage.

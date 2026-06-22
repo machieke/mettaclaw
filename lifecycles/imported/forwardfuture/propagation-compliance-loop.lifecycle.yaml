@@ -1,0 +1,370 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.propagation-compliance-loop
+name: The propagation compliance loop
+domain: Engineering
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/propagation-compliance-loop/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: '033'
+  slug: propagation-compliance-loop
+  author: '@iamTristan'
+  published: '2026-06-20'
+  modified: '2026-06-20'
+summary: 'A consistency check for values copied across a code project: update every affected copy, find leftovers, and prove that only intentional old references remain.'
+rationale: 'The repeat search is the important part: it catches copies missed by the first update. Reviewing each match also prevents a broad replacement from corrupting historical notes, migration code, or examples that intentionally show the old value.'
+tags:
+- configuration propagation
+- version update audit
+- stale value search
+- repository consistency
+- grep verification loop
+activation_conditions:
+- id: activation.default
+  description: "Use this after changing something that appears in several files\u2014such as a version number, feature name, count, rule, setting, or identifier\u2014and every copy must stay consistent."
+  required_context:
+  - user goal
+  - authority scope
+  - repository contents
+  - current documentation
+  - stable verification command
+  required_tools:
+  - git + repository access
+  - test runner + coverage tool
+  - crawler/search benchmark tool
+  - deployment/release tooling
+  - documentation and filesystem access
+  required_authority:
+  - read relevant context
+  - record evidence
+  - make bounded workspace changes
+  - human approval for production action
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - repository contents
+  - current documentation
+  - stable verification command
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - audit report
+  - verification report
+  updates:
+  - documentation files
+  reads:
+  - source catalog entry
+  - documentation files
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: list_the_files_documentation_settings_generated
+  type: report
+  description: List the files, documentation, settings, generated outputs, or operational notes that are expected to copy the changed value.
+- id: update_the_known_copies_then_search
+  type: work
+  description: Update the known copies, then search the whole project for the old value, old spelling, and other likely leftover forms.
+- id: decide_whether_each_match_is_truly
+  type: decision
+  description: Decide whether each match is truly stale or intentionally preserved history, an example, a migration, or a compatibility rule; fix only the stale matches.
+- id: repeat_the_same_searches_until_no
+  type: decision
+  description: Repeat the same searches until no stale match remains; if one comes back for two rounds, stop and identify the generator or process restoring it.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: list_the_files_documentation_settings_generated
+  guard: source_loop_context_ready
+- from: list_the_files_documentation_settings_generated
+  to: update_the_known_copies_then_search
+  guard: list_the_files_documentation_settings_generated_completed
+- from: update_the_known_copies_then_search
+  to: decide_whether_each_match_is_truly
+  guard: update_the_known_copies_then_search_completed
+- from: decide_whether_each_match_is_truly
+  to: repeat_the_same_searches_until_no
+  guard: decide_whether_each_match_is_truly_completed
+- from: repeat_the_same_searches_until_no
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: list_the_files_documentation_settings_generated
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: crawler_search_benchmark_tool
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+- state: update_the_known_copies_then_search
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: crawler_search_benchmark_tool
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+- state: decide_whether_each_match_is_truly
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: crawler_search_benchmark_tool
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+- state: repeat_the_same_searches_until_no
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: crawler_search_benchmark_tool
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: crawler_search_benchmark_tool
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: No unintended copy of the old value remains. The final searches find only references that are intentionally historical or required for examples, migrations, or compatibility, with a reason recorded for each one.
+  evaluator: human_approval + deterministic evidence
+  evidence_required:
+  - execution record
+  - evaluator result
+  - test output
+  - audit report
+  - reviewer verdict
+  - deployment or release metadata
+  - documentation diff
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden: []
+  notes:
+  - The exact files depend on the change. The original submission used several operational notes and procedure files; another project might need code, tests, documentation, deployment settings, generated files, or all of them.
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  - make bounded reversible workspace edits
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.overnight-docs-sweep
+  title: The docs sweep
+  url: https://signals.forwardfuture.ai/loop-library/loops/overnight-docs-sweep/
+- id: forwardfuture.recent-feedback-sweep
+  title: The recent-feedback sweep
+  url: https://signals.forwardfuture.ai/loop-library/loops/recent-feedback-sweep/
+composition:
+  can_precede:
+  - forwardfuture.overnight-docs-sweep
+  - forwardfuture.recent-feedback-sweep
+  can_follow: []
+  can_embed: []
+source_prompt: |-
+  After changing a version, count, rule, name, or configuration, list where the new value belongs and update it. Search the project for the old value and related forms. Review each match: fix real stale values, but keep intentional history, examples, migrations, or compatibility rules. Repeat until zero stale values remain. If one returns for two rounds, stop and identify what may be regenerating it. Return changes, intentional matches, and search output.

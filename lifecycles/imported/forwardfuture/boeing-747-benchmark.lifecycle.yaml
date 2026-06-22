@@ -1,0 +1,321 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.boeing-747-benchmark
+name: The Boeing 747 benchmark
+domain: Design
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/boeing-747-benchmark/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: '021'
+  slug: boeing-747-benchmark
+  author: '@victormustar'
+  published: '2026-06-18'
+  modified: '2026-06-19'
+summary: A vision benchmark in which an agent builds a Boeing 747 from Three.js primitives, renders nine repeatable angles, and fixes what each view reveals.
+rationale: The nine-angle rig turns a subjective 3D build into a repeatable visual test. Critiquing the same views after each change exposes problems that one hero render can hide.
+tags:
+- Boeing 747 benchmark
+- Three.js agent workflow
+- vision self-verification
+- 3D reconstruction loop
+- camera inspection system
+activation_conditions:
+- id: activation.default
+  description: Use this as a concrete Three.js vision benchmark, or adapt the same capture-and-critic pattern to another rendered subject.
+  required_context:
+  - user goal
+  - authority scope
+  - stable verification command
+  - evaluation rubric
+  required_tools:
+  - benchmark runner
+  required_authority:
+  - read relevant context
+  - record evidence
+  - make bounded workspace changes
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - stable verification command
+  - evaluation rubric
+  - success rubric or criteria
+  - metric threshold
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - audit report
+  - verification report
+  updates: []
+  reads:
+  - source catalog entry
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: choose_reference_images_a_scoring_rubric
+  type: decision
+  description: Choose reference images, a scoring rubric, a visual threshold, and a budget; then build the first Boeing 747 from Three.js primitives.
+- id: create_a_repeatable_rig_that_renders
+  type: work
+  description: Create a repeatable rig that renders the same nine angles after every meaningful change.
+- id: score_each_view_against_the_references
+  type: decision
+  description: Score each view against the references, have a critic identify the weakest feature, and fix it without losing stronger work.
+- id: keep_the_best_version_and_repeat
+  type: work
+  description: Keep the best version and repeat until all nine views clear the visual bar or another named stop is reached.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: choose_reference_images_a_scoring_rubric
+  guard: source_loop_context_ready
+- from: choose_reference_images_a_scoring_rubric
+  to: create_a_repeatable_rig_that_renders
+  guard: choose_reference_images_a_scoring_rubric_completed
+- from: create_a_repeatable_rig_that_renders
+  to: score_each_view_against_the_references
+  guard: create_a_repeatable_rig_that_renders_completed
+- from: score_each_view_against_the_references
+  to: keep_the_best_version_and_repeat
+  guard: score_each_view_against_the_references_completed
+- from: keep_the_best_version_and_repeat
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: choose_reference_images_a_scoring_rubric
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+- state: create_a_repeatable_rig_that_renders
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+- state: score_each_view_against_the_references
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+- state: keep_the_best_version_and_repeat
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: The Boeing 747 meets the visual bar from all nine angles. The same camera rig and rubric show every required view meeting the preset threshold, or the run reports stagnation, budget exhaustion, and remaining gaps.
+  evaluator: hybrid
+  evidence_required:
+  - execution record
+  - evaluator result
+  - benchmark report
+  - test output
+  - rubric score report
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden: []
+  notes:
+  - The source run used a Boeing 747, Three.js primitives, nine camera angles, and repeated critics. To adapt it, replace the subject and renderer but keep fixed views, a visible quality bar, and preserved comparison renders.
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  - make bounded reversible workspace edits
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.quality-streak-loop
+  title: The quality streak loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/quality-streak-loop/
+- id: forwardfuture.full-product-evaluation-loop
+  title: The full product evaluation loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/full-product-evaluation-loop/
+composition:
+  can_precede:
+  - forwardfuture.quality-streak-loop
+  - forwardfuture.full-product-evaluation-loop
+  can_follow: []
+  can_embed: []
+source_prompt: |-
+  Before building, choose reference images, a scoring rubric, [visual threshold], and [budget]. Build the most realistic Boeing 747 you can from Three.js primitives, then create a rig that screenshots nine repeatable angles. After each change, render and score the same views, have a critic identify the weakest feature, and fix it without regressing stronger views. Keep the best version. Stop at the threshold, stalled progress, or budget. Finish with the model, nine renders, scores, remaining gaps, and run summary.

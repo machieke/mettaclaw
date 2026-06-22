@@ -1,0 +1,376 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.ticket-to-pr-ready-loop
+name: The ticket-to-PR-ready loop
+domain: Engineering
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/ticket-to-pr-ready-loop/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: '016'
+  slug: ticket-to-pr-ready-loop
+  author: Hiten Shah
+  published: '2026-06-18'
+  modified: '2026-06-19'
+summary: A bounded engineering workflow that turns a ticket, failing behavior, or customer complaint into a proven root cause, minimal patch, and reviewer-ready handoff.
+rationale: The loop closes the gap between something being wrong and a reviewer being able to trust the patch. Reproduction, evidence, bounded scope, and a structured handoff remove the detective work from review.
+tags:
+- AI coding agent
+- ticket to pull request
+- bug reproduction
+- root cause analysis
+- review-ready patch
+activation_conditions:
+- id: activation.default
+  description: Use this when a real but loosely written ticket, bug report, or customer complaint needs to become a bounded engineering change with enough proof for a fast review.
+  required_context:
+  - user goal
+  - authority scope
+  - stable verification command
+  - redacted operational evidence
+  - case history and user-approved response boundaries
+  required_tools:
+  - git + repository access
+  - benchmark runner
+  - test runner + coverage tool
+  - observability/log access
+  - external communication approval workflow
+  required_authority:
+  - read relevant context
+  - record evidence
+  - make bounded workspace changes
+  - create branch or pull request
+  - human approval for production action
+  - human approval for external communication
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - stable verification command
+  - redacted operational evidence
+  - case history and user-approved response boundaries
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - pull request URL or patch summary
+  - audit report
+  - verification report
+  updates: []
+  reads:
+  - source catalog entry
+  - redacted logs or telemetry
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: state_the_expected_and_actual_behavior
+  type: work
+  description: State the expected and actual behavior, then reproduce the failure in the smallest representative environment.
+- id: trace_the_behavior_to_a_root
+  type: work
+  description: Trace the behavior to a root cause and confirm the causal link with evidence.
+- id: implement_the_smallest_credible_fix_avoiding
+  type: work
+  description: Implement the smallest credible fix, avoiding unrelated cleanup or hidden refactors.
+- id: repeat_the_original_reproduction_run_relevant
+  type: evaluation
+  description: Repeat the original reproduction, run relevant regression checks, and package the result for review.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: state_the_expected_and_actual_behavior
+  guard: source_loop_context_ready
+- from: state_the_expected_and_actual_behavior
+  to: trace_the_behavior_to_a_root
+  guard: state_the_expected_and_actual_behavior_completed
+- from: trace_the_behavior_to_a_root
+  to: implement_the_smallest_credible_fix_avoiding
+  guard: trace_the_behavior_to_a_root_completed
+- from: implement_the_smallest_credible_fix_avoiding
+  to: repeat_the_original_reproduction_run_relevant
+  guard: implement_the_smallest_credible_fix_avoiding_completed
+- from: repeat_the_original_reproduction_run_relevant
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: state_the_expected_and_actual_behavior
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: observability_log_access
+    kind: tool_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+- state: trace_the_behavior_to_a_root
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: observability_log_access
+    kind: tool_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+- state: implement_the_smallest_credible_fix_avoiding
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: observability_log_access
+    kind: tool_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+- state: repeat_the_original_reproduction_run_relevant
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: observability_log_access
+    kind: tool_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: git_repository_access
+    kind: tool_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  - id: observability_log_access
+    kind: tool_dependency
+  - id: external_communication_approval_workflow
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: The failure is fixed, verified, and ready for review. The issue reproduces before the fix, no longer reproduces afterward, and relevant regression checks pass.
+  evaluator: human_approval + deterministic evidence
+  evidence_required:
+  - execution record
+  - evaluator result
+  - benchmark report
+  - test output
+  - pull request URL or patch summary
+  - redacted log excerpt or incident grouping
+  - reviewer verdict
+  - deployment or release metadata
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden: []
+  notes:
+  - 'Match the proof to the failure: screenshots or recordings for UI issues, tests or logs for backend behavior, benchmark deltas for performance, and sanitized traces for integrations.'
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  - make bounded reversible workspace edits
+  - prepare reviewable version-control changes
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+  - external publication or communication
+  - non-reversible cleanup
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.production-error-sweep
+  title: The production error sweep
+  url: https://signals.forwardfuture.ai/loop-library/loops/production-error-sweep/
+- id: forwardfuture.quality-streak-loop
+  title: The quality streak loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/quality-streak-loop/
+composition:
+  can_precede:
+  - forwardfuture.production-error-sweep
+  - forwardfuture.quality-streak-loop
+  can_follow: []
+  can_embed: []
+source_prompt: |-
+  Take a ticket, bug report, failing behavior, or customer complaint and turn it into a review-ready patch. Reproduce the failure in the smallest representative environment, prove the root cause, make the smallest credible fix, and rerun the original reproduction plus relevant regression tests. If the issue cannot be reproduced after two serious attempts, say so. Do not fold unrelated refactors into the patch. Finish with the cause, changed files, before-and-after proof, risks, and pull-request summary.

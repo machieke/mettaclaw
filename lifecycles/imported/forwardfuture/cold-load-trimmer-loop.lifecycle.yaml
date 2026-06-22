@@ -1,0 +1,329 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.cold-load-trimmer-loop
+name: The cold-load trimmer loop
+domain: Engineering
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/cold-load-trimmer-loop/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: '037'
+  slug: cold-load-trimmer-loop
+  author: Christian Katzmann
+  published: '2026-06-20'
+  modified: '2026-06-20'
+summary: A web performance workflow that reduces the data downloaded before the first screen appears, while tests and screenshots protect behavior and appearance.
+rationale: Recording behavior and screenshots before the first change prevents a broken screen from becoming the new normal. One download change per round also makes it clear which edit saved bytes and makes a failed attempt easy to undo.
+tags:
+- first load bytes
+- bundle size optimization
+- pixel identical screenshots
+- lazy loading
+- web performance loop
+activation_conditions:
+- id: activation.default
+  description: Use this when a web app feels heavy on its first visit because it downloads too much code, styling, media, or other data before showing the initial screen.
+  required_context:
+  - user goal
+  - authority scope
+  - stable verification command
+  - redacted operational evidence
+  required_tools:
+  - benchmark runner
+  - test runner + coverage tool
+  required_authority:
+  - read relevant context
+  - record evidence
+  - human approval for production action
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - stable verification command
+  - redacted operational evidence
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - audit report
+  - verification report
+  updates: []
+  reads:
+  - source catalog entry
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: before_changing_code_record_passing_tests
+  type: evaluation
+  description: "Before changing code, record passing tests, representative mobile and desktop screenshots of the first screen, and a repeatable baseline for compressed transferred bytes\u2014the amount actually downloaded."
+- id: use_a_build_or_bundle_report
+  type: decision
+  description: Use a build or bundle report to find large or early downloads, then choose one safe candidate to delay until needed, compress, inline, or remove.
+- id: rebuild_and_rerun_the_same_tests
+  type: evaluation
+  description: Rebuild and rerun the same tests, screenshots, and download measurement; keep the change only when every gate passes and bytes decrease, otherwise revert it completely.
+- id: repeat_until_no_safe_candidate_remains
+  type: evaluation
+  description: Repeat until no safe candidate remains, several attempts produce no improvement, the measurement is unreliable, or the next change needs approval.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: before_changing_code_record_passing_tests
+  guard: source_loop_context_ready
+- from: before_changing_code_record_passing_tests
+  to: use_a_build_or_bundle_report
+  guard: before_changing_code_record_passing_tests_completed
+- from: use_a_build_or_bundle_report
+  to: rebuild_and_rerun_the_same_tests
+  guard: use_a_build_or_bundle_report_completed
+- from: rebuild_and_rerun_the_same_tests
+  to: repeat_until_no_safe_candidate_remains
+  guard: rebuild_and_rerun_the_same_tests_completed
+- from: repeat_until_no_safe_candidate_remains
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: before_changing_code_record_passing_tests
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: use_a_build_or_bundle_report
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: rebuild_and_rerun_the_same_tests
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+- state: repeat_until_no_safe_candidate_remains
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: test_runner_coverage_tool
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: The first screen downloads less data without a tested behavior or pixel changing. The same production-like measurement reports fewer downloaded bytes, existing tests pass, every representative screenshot is pixel-identical, and uncertain dependency removal remains approval-gated.
+  evaluator: human_approval + deterministic evidence
+  evidence_required:
+  - execution record
+  - evaluator result
+  - benchmark report
+  - test output
+  - deployment or release metadata
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden: []
+  notes:
+  - "Measure compressed transferred bytes\u2014the amount sent over the network\u2014not the larger source files developers read. Screenshots protect only the states they capture, so include logged-out, logged-in, empty, error, or other relevant first screens before trusting a risky change."
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+  - non-reversible cleanup
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.sub-50ms-page-load-loop
+  title: The sub-50 ms page-load loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/sub-50ms-page-load-loop/
+- id: forwardfuture.pixel-safe-css-trim-loop
+  title: The pixel-safe CSS trim loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/pixel-safe-css-trim-loop/
+composition:
+  can_precede:
+  - forwardfuture.sub-50ms-page-load-loop
+  - forwardfuture.pixel-safe-css-trim-loop
+  can_follow: []
+  can_embed: []
+source_prompt: "Reduce the data [web app] downloads before its first screen appears. First record passing tests, mobile and desktop screenshots, and compressed transferred bytes\u2014the data actually downloaded. Use the build report only to suggest candidates. Defer, compress, or remove one item, then rebuild and rerun every check. Keep it only if tests pass, screenshots are pixel-identical, and bytes decrease; otherwise revert. Stop when no safe candidate remains, progress stalls, or approval is needed. Return measurements, changes, and untested states."

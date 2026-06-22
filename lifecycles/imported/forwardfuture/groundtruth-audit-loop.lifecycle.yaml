@@ -1,0 +1,352 @@
+schema_version: omegaclaw.lifecycle.v0.1
+id: forwardfuture.groundtruth-audit-loop
+name: The Groundtruth loop
+domain: Engineering
+source:
+  publisher: Forward Future
+  library: Loop Library
+  url: https://signals.forwardfuture.ai/loop-library/loops/groundtruth-audit-loop/
+  catalog_url: https://signals.forwardfuture.ai/loop-library/catalog.json
+  number: 048
+  slug: groundtruth-audit-loop
+  author: Mohamed (@aivibecode)
+  published: '2026-06-21'
+  modified: '2026-06-21'
+summary: A read-only project-audit workflow that verifies architecture, security, platform behavior, operations, and business logic from current evidence rather than assumptions.
+rationale: Broad audits fail when they inherit framework defaults, rely on remembered limits, or omit quiet areas. A fixed evidence table forces the reviewer to prove, clear, exclude, or explicitly block every surface.
+tags:
+- Groundtruth audit
+- evidence based code review
+- project security audit
+- platform compatibility review
+- area to evidence table
+activation_conditions:
+- id: activation.default
+  description: Use this before trusting a project's security, correctness, platform compatibility, privileged surfaces, scheduled work, or operational assumptions and when the first task is audit rather than repair.
+  required_context:
+  - user goal
+  - authority scope
+  - current documentation
+  - redacted operational evidence
+  required_tools:
+  - benchmark runner
+  - deployment/release tooling
+  - documentation and filesystem access
+  required_authority:
+  - read relevant context
+  - record evidence
+  - make bounded workspace changes
+  - human approval for production action
+inputs:
+  required:
+  - user goal
+  - authority scope
+  - current documentation
+  - redacted operational evidence
+  optional:
+  - historical run records
+  - related lifecycle outputs
+  forbidden:
+  - secrets
+  - credentials
+  - private payloads without explicit authorization
+artifacts:
+  produces:
+  - lifecycle execution record
+  - audit report
+  updates:
+  - documentation files
+  reads:
+  - source catalog entry
+  - documentation files
+states:
+- id: initialized
+  type: start
+  description: Lifecycle instance has been created with scoped authority.
+- id: context_collected
+  type: work
+  description: Fresh relevant context has been collected and scoped.
+- id: action_selected
+  type: decision
+  description: One bounded in-scope action has been selected.
+- id: action_executed
+  type: work
+  description: The selected action has been executed.
+- id: verified
+  type: evaluation
+  description: The fixed evaluator/check has been run under stable conditions.
+- id: handoff_written
+  type: report
+  description: Evidence, result, blockers, and next action have been recorded.
+- id: succeeded
+  type: terminal_success
+  description: Success criteria passed.
+- id: no_op
+  type: terminal_noop
+  description: No in-scope action was needed.
+- id: blocked
+  type: terminal_blocked
+  description: The lifecycle could not proceed without missing evidence, access, or approval.
+- id: exhausted
+  type: terminal_exhausted
+  description: Budget, retry, or iteration cap was reached.
+- id: stagnant
+  type: terminal_stagnant
+  description: No measurable improvement was obtained after permitted iteration.
+- id: approval_required
+  type: terminal_approval_required
+  description: A consequential action is needed and must be delegated to a human.
+- id: discover_the_real_language_framework_hosting
+  type: work
+  description: Discover the real language, framework, hosting platform, privileged surfaces, scheduled jobs, and deployment configuration from the scoped project itself.
+- id: inspect_each_required_area_tie_conclusions
+  type: evaluation
+  description: Inspect each required area, tie conclusions to code or configuration, verify platform and library behavior from current primary sources, and calculate rather than estimate quantitative claims.
+- id: record_an_outcome_evidence_and_severity
+  type: report
+  description: Record an outcome, evidence, and severity for every area, separating confirmed weaknesses from no-issue findings, justified N/A results, and unverified gaps.
+- id: deliver_the_plain_language_project_overview
+  type: work
+  description: Deliver the plain-language project overview and area-to-evidence table without changing code; stop complete only when every area is accounted for, otherwise return the blocked gaps.
+transitions:
+- from: initialized
+  to: context_collected
+  guard: scope_defined && authority_checked
+- from: context_collected
+  to: action_selected
+  guard: fresh_context_available && candidate_actions_nonempty
+- from: action_selected
+  to: action_executed
+  guard: action_is_bounded && action_is_reversible_or_approved
+- from: action_executed
+  to: verified
+  guard: action_completed
+- from: verified
+  to: succeeded
+  guard: success_criteria_pass
+- from: verified
+  to: action_selected
+  guard: success_criteria_fail && measurable_progress_possible && budget_remaining
+- from: verified
+  to: no_op
+  guard: no_op_condition_true
+- from: verified
+  to: blocked
+  guard: missing_required_access || missing_required_evidence
+- from: verified
+  to: approval_required
+  guard: approval_required
+- from: verified
+  to: exhausted
+  guard: budget_exhausted || retry_limit_reached || iteration_cap_reached
+- from: verified
+  to: stagnant
+  guard: no_measurable_improvement && stagnation_limit_reached
+- from: succeeded
+  to: handoff_written
+  guard: always
+- from: no_op
+  to: handoff_written
+  guard: always
+- from: blocked
+  to: handoff_written
+  guard: always
+- from: approval_required
+  to: handoff_written
+  guard: always
+- from: exhausted
+  to: handoff_written
+  guard: always
+- from: stagnant
+  to: handoff_written
+  guard: always
+- from: context_collected
+  to: discover_the_real_language_framework_hosting
+  guard: source_loop_context_ready
+- from: discover_the_real_language_framework_hosting
+  to: inspect_each_required_area_tie_conclusions
+  guard: discover_the_real_language_framework_hosting_completed
+- from: inspect_each_required_area_tie_conclusions
+  to: record_an_outcome_evidence_and_severity
+  guard: inspect_each_required_area_tie_conclusions_completed
+- from: record_an_outcome_evidence_and_severity
+  to: deliver_the_plain_language_project_overview
+  guard: record_an_outcome_evidence_and_severity_completed
+- from: deliver_the_plain_language_project_overview
+  to: verified
+  guard: source_loop_steps_completed
+dependencies:
+- state: context_collected
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: scope_defined
+    kind: safety_dependency
+- state: action_selected
+  requires:
+  - id: bounded_action
+    kind: safety_dependency
+  - id: authority_checked
+    kind: authority_dependency
+- state: verified
+  requires:
+  - id: stable_check
+    kind: evidence_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+- state: discover_the_real_language_framework_hosting
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+- state: inspect_each_required_area_tie_conclusions
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+- state: record_an_outcome_evidence_and_severity
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+- state: deliver_the_plain_language_project_overview
+  requires:
+  - id: fresh_context
+    kind: context_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+dependency_graph:
+  nodes:
+  - id: fresh_context
+    kind: context_dependency
+  - id: bounded_action
+    kind: action
+  - id: authority_checked
+    kind: authority_dependency
+  - id: stable_check
+    kind: evaluator
+  - id: success_gate
+    kind: terminal_gate
+  - id: execution_record
+    kind: artifact_dependency
+  - id: scope_defined
+    kind: safety_dependency
+  - id: evidence_recorded
+    kind: artifact_dependency
+  - id: benchmark_runner
+    kind: tool_dependency
+  - id: deployment_release_tooling
+    kind: tool_dependency
+  - id: documentation_and_filesystem_access
+    kind: tool_dependency
+  edges:
+  - from: fresh_context
+    to: bounded_action
+    relation: enables
+  - from: authority_checked
+    to: bounded_action
+    relation: requires
+  - from: bounded_action
+    to: stable_check
+    relation: requires_verification
+  - from: stable_check
+    to: success_gate
+    relation: evidence_for
+  - from: stable_check
+    to: execution_record
+    relation: produces
+success_criteria:
+- id: success.default
+  description: 'Every audit area has a current evidence-backed outcome and severity. The area-to-evidence table contains no silent gaps: each area is proved, no issue found, weak, N/A with a reason, or explicitly unverified and blocked.'
+  evaluator: human_approval + deterministic evidence
+  evidence_required:
+  - execution record
+  - evaluator result
+  - benchmark report
+  - audit report
+  - reviewer verdict
+  - deployment or release metadata
+  - documentation diff
+constraints:
+  iteration_cap: 8
+  retry_limit: 3
+  budget: null
+  stable_check_required: true
+  preserve_evidence: true
+  smallest_reversible_action: true
+  forbidden:
+  - do not turn missing access into a clean finding
+  notes:
+  - This loop is read-only. Ask before changing code, configuration, infrastructure, or production state. Use current primary documentation for external behavior, avoid exposing secrets from privileged areas, and do not turn missing access into a clean finding.
+authority:
+  allowed_actions:
+  - read scoped context
+  - run configured evaluators
+  - record evidence
+  - make bounded reversible workspace edits
+  forbidden_actions:
+  - deploy to production without explicit approval
+  - delete data without reversibility or approval
+  - expose private data
+  - contact external parties without approval
+  - send emails or messages without approval
+  - spend money
+  - submit financial claims
+  - alter legal, medical, or financial records without approval
+  - modify credentials or access control without approval
+  - do not turn missing access into a clean finding
+  approval_required_for:
+  - production writes
+  - destructive actions
+  - financial actions
+  - privacy-sensitive data access
+  - external messages
+  - deployment
+  - privacy-sensitive data handling
+memory_policy:
+  record_feedback: true
+  record_failures: true
+  record_evidence: true
+  reusable_preferences: []
+  do_not_store:
+  - secrets
+  - credentials
+  - private payloads unless explicitly authorized
+related_lifecycles:
+- id: forwardfuture.full-product-evaluation-loop
+  title: The full product evaluation loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/full-product-evaluation-loop/
+- id: forwardfuture.promise-to-proof-loop
+  title: The promise-to-proof loop
+  url: https://signals.forwardfuture.ai/loop-library/loops/promise-to-proof-loop/
+- id: forwardfuture.recent-feedback-sweep
+  title: The recent-feedback sweep
+  url: https://signals.forwardfuture.ai/loop-library/loops/recent-feedback-sweep/
+composition:
+  can_precede:
+  - forwardfuture.full-product-evaluation-loop
+  - forwardfuture.promise-to-proof-loop
+  - forwardfuture.recent-feedback-sweep
+  can_follow: []
+  can_embed: []
+source_prompt: |-
+  Audit [project] from its actual code and configuration, not framework assumptions. For architecture, platform compatibility, security, privileged areas, performance, deployment, jobs, business logic, and code quality, record proved, no issue, weak, or N/A with direct evidence; verify external limits from current primary sources and calculate numbers. Ask before changing code. Stop when every area is logged with severity, or return unverified areas as blocked. Finish with a plain-language overview and area-to-evidence table.
